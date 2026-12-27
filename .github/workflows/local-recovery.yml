@@ -1,0 +1,44 @@
+name: Local recovery checks
+on:
+  pull_request:
+    paths:
+      - 'desktop/src/**'
+      - 'desktop/test/**'
+      - '.github/workflows/local-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - name: Build and verify translations
+        working-directory: desktop
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          node --test test/i18n.test.mjs
+      - name: Exercise recovery components in Chrome with a simulated service
+        working-directory: desktop
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.56.1
+          cp test/recovery.mjs "$RUNNER_TEMP/browser/"
+          pnpm exec vite --host 127.0.0.1 --port 1420 --strictPort &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused http://127.0.0.1:1420/test/recovery.html
+          CHROME="$(command -v google-chrome)" node "$RUNNER_TEMP/browser/recovery.mjs"
+      - uses: Swatinem/rust-cache@v2
+      - name: Check real world and instance recovery on disk
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libssl-dev libdbus-1-dev pkg-config
+          cargo test --locked -p blocklink-service --lib -- backup_restore_and_duplicate_are_independent trash::tests::

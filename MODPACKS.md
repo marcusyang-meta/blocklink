@@ -35,7 +35,7 @@ On an installed online pack's project page, select a release and choose Upgrade 
 
 ## Deletion
 
-Deleting a game or server permanently removes its worlds, configuration and local backups after typed name confirmation. Running or locked worlds block deletion. Rooms and bindings are removed; other games and the shared cache remain. Interrupted removal resumes from an internal, non-recoverable deleting directory on the next startup. Legacy recycle-bin data is not automatically emptied. See [deletion details](DELETION.md).
+Removing an instance moves it to the recycle bin by default. Restore games and servers from Launcher settings. Invitations and server bindings are detached. A separate permanent deletion option requires the exact instance name and removes worlds and local backups. Keep independent backups.
 
 ## Recorded validation
 
