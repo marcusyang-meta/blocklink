@@ -1,6 +1,10 @@
 name: Cloudflare lobby
 on:
   push:
+    branches: [main]
+    paths:
+      - 'lobby/**'
+      - '.github/workflows/lobby.yml'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -31,7 +35,7 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: false
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
     needs: worker
     runs-on: ubuntu-latest
     environment: production
@@ -65,3 +69,4 @@ jobs:
           done
           pnpm exec wrangler deploy
       - run: node test/check-production.mjs --live
+      - run: node test/check-previews.mjs --live
