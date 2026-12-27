@@ -804,5 +804,10 @@
   "已过滤常见敏感信息。请检查并删去私人内容再保存，报告不会自动上传。": "Common sensitive details were filtered. Check for private information before saving. No automatic upload.",
   "最近的日志中没有可导出的错误。": "No errors to export in the latest log.",
   "报告预览": "Report preview",
-  "保存到电脑": "Save to computer"
+  "保存到电脑": "Save to computer",
+  "自动查找电脑里的游戏": "Find games on this computer",
+  "没有找到游戏，请手动选择文件夹。": "No games found. Choose a folder manually.",
+  "版本待确认": "Check version",
+  "没能完全识别，请核对下方的游戏版本和模组支持。": "Check the game version and mod loader below. We couldn't identify both.",
+  "添加其他账户": "Add another account"
 }

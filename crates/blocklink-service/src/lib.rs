@@ -23,6 +23,7 @@ mod auto_launch;
 mod home;
 mod care;
 mod storage;
+mod finder;
 mod gallery;
 mod servers;
 mod launch_options;
@@ -171,7 +172,7 @@ impl Engine {
             }
         }
         Ok(
-            json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
+            json!({"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
         )
     }
     fn job(self: &Arc<Self>, action: String, mut payload: Value) -> Value {
@@ -372,6 +373,12 @@ impl Engine {
             self.settings.lock().unwrap()["clientId"] = json!(id);
             self.save_settings()?;
             return Ok(json!({"saved":true}));
+        }
+        if action=="switch-player"{
+            auth::select(self.ws.root(),field(p,"player")?)?;
+            self.settings.lock().unwrap()["authMode"]=json!("microsoft");
+            self.save_settings()?;
+            return Ok(json!({}));
         }
         if action == "offline-profile" {
             let account = auth::offline(field(p, "name")?)?;
@@ -881,6 +888,8 @@ impl Engine {
             "status" => self.status(),
             "trash-list" => trash::list(self),
             "server-status" => servers::status(field(&p,"address")?),
+            "find-games" => finder::find(&p),
+            "recommended-memory" => Ok(json!(finder::memory())),
             "disk-usage" => storage::usage(self),
             "gallery-search" => gallery::search(self,&p),
             "versions" => game::versions(),
@@ -935,7 +944,7 @@ impl Engine {
                 f.read_to_end(&mut b)?;
                 Ok(json!({"text":String::from_utf8_lossy(&b)}))
             }
-            "lobby-create" | "clear-downloads" | "offline-profile" | "remote-join" | "create" | "settings"
+            "lobby-create" | "clear-downloads" | "switch-player" | "offline-profile" | "remote-join" | "create" | "settings"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
             | "logout" | "install" | "configure" | "mod-organize" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
             | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
