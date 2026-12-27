@@ -129,7 +129,7 @@ with open('/var/lib/blocklink-docker/agent.json') as f:
     if json.load(f).get('hostId')!=request['host']:
         raise ValueError('Wrong Docker host')
 if not request['args']:
-    print(json.dumps({'ok':True}))
+    print(json.dumps(dict(ok=True)))
     sys.exit(0)
 sys.argv=['crafty_import.py']+request['args']
 "#);
