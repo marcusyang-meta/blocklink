@@ -23,6 +23,7 @@ fn manifest(path:&Path)->Result<Value>{
     let mut body=String::new();zip.by_name("modrinth.index.json").context("目前支持 Modrinth .mrpack；此文件不是该格式的整合包")?.take(8_388_609).read_to_string(&mut body)?;
     if body.len()>8_388_608{bail!("整合包清单过大")}
     let v:Value=serde_json::from_str(&body)?;
+    if v.as_object().is_some_and(|m|m.keys().any(|k|k.starts_with('_'))){bail!("整合包包含保留字段")}
     if v["formatVersion"]!=1||v["game"]!="minecraft"{bail!("不支持此整合包格式版本")}
     field(&v,"name")?;field(&v,"versionId")?;loader(&v)?;
     let files=v["files"].as_array().context("缺少整合包文件列表")?;
@@ -58,7 +59,12 @@ fn local_manifest(zip:&mut zip::ZipArchive<fs::File>)->Result<Value>{
     if body.len()>8_388_608 {bail!("整合包说明文件过大")}
     let v:Value=serde_json::from_str(&body)?;
     if v["manifestType"]!="minecraftModpack"||v["manifestVersion"]!=1 {bail!("暂不支持此整合包格式版本")}
-    if v["addons"].is_null() && !v["minecraft"].is_null() {bail!("这是 CurseForge 下载清单，目前尚未开通该来源。请使用作者提供的完整整合包，或从已安装的游戏导入")}
+    if v["addons"].is_null() && !v["minecraft"].is_null() {
+        let parsed=curse::manifest(&v,&prefix)?;
+        loader(&parsed)?;
+        if !curse::enabled()&&!parsed["_curse"].as_array().unwrap().is_empty(){bail!("CurseForge 下载暂未开放，可以先导入已安装的游戏")}
+        return Ok(parsed)
+    }
     let mut deps=serde_json::Map::new();
     for a in v["addons"].as_array().context("整合包缺少游戏版本信息")? {
         let key=match field(a,"id")? {"game"|"minecraft"=>"minecraft","fabric"=>"fabric-loader","quilt"=>"quilt-loader","forge"=>"forge","neoforge"=>"neoforge",other=>bail!("此整合包需要暂未支持的组件：{other}")};
@@ -93,7 +99,7 @@ fn loader(v:&Value)->Result<Loader>{
     }if count>1{bail!("整合包声明了多个加载器")}Ok(out)
 }
 fn included(f:&Value,optional:bool)->bool{f["env"]["client"]!="unsupported"&&(optional||f["env"]["client"]!="optional")}
-pub fn preview(path:&Path)->Result<Value>{let v=manifest(path)?;let files=v["files"].as_array().unwrap();Ok(json!({"name":v["name"],"version":v["versionId"],"summary":v["summary"],"minecraft":v["dependencies"]["minecraft"],"loader":loader(&v)?,"format":if v["_localLayer"].is_string(){"MCBBS"}else{"Modrinth"},"files":v["_localCount"].as_u64().unwrap_or(files.iter().filter(|f|included(f,true)).count() as u64),"optional":files.iter().filter(|f|f["env"]["client"]=="optional").count(),"bytes":v["_localBytes"].as_u64().unwrap_or(files.iter().filter(|f|included(f,true)).map(|f|f["fileSize"].as_u64().unwrap()).sum::<u64>()),"sha512":hash_file(path,"sha512")?}))}
+pub fn preview(path:&Path)->Result<Value>{let v=manifest(path)?;let files=v["files"].as_array().unwrap();Ok(json!({"name":v["name"],"version":v["versionId"],"summary":v["summary"],"minecraft":v["dependencies"]["minecraft"],"loader":loader(&v)?,"format":if v["_curse"].is_array(){"CurseForge"}else if v["_localLayer"].is_string(){"MCBBS"}else{"Modrinth"},"files":v["_localCount"].as_u64().unwrap_or(files.iter().filter(|f|included(f,true)).count() as u64),"optional":v["_curse"].as_array().map(|a|a.iter().filter(|x|x["required"]==false).count()).unwrap_or(0)+files.iter().filter(|f|f["env"]["client"]=="optional").count(),"bytes":v["_localBytes"].as_u64().unwrap_or(files.iter().filter(|f|included(f,true)).map(|f|f["fileSize"].as_u64().unwrap()).sum::<u64>()),"sha512":hash_file(path,"sha512")?}))}
 fn search_facets(p:&Value)->Result<Value>{
  let mut facets=vec![json!(["project_type:modpack"])];
  for (key,prefix) in [("category","categories"),("loader","categories"),("minecraft","versions")] {
@@ -214,6 +220,7 @@ fn prepare(e:&Arc<Engine>,p:&Value,pack:&Path,report:&game::Reporter)->Result<In
             let dest=safe_join(&game,name)?;fs::create_dir_all(dest.parent().unwrap())?;fs::copy(cache,dest)?;
         }
         report("导入配置、资源包与光影".into());overrides(&pack,&game)?;
+        if let Some(list)=v["_curse"].as_array(){curse::pack(list,&game,p["optional"]!=false,report)?;}
         register_local_mods(e,&stage,&i,&game)?;
         write_json(&stage.instance_dir(id)?.join("pack.json"),&json!({"sha512":digest,"name":v["name"],"version":v["versionId"],"project":p["project"],"versionId":p["version"]}))?;
         transfers::check()?;report("保存整合包实例".into());fs::rename(stage.instance_dir(id)?,&target)?;

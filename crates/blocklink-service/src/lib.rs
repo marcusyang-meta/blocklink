@@ -24,6 +24,8 @@ mod home;
 mod care;
 mod storage;
 mod finder;
+mod wardrobe;
+mod curse;
 mod gallery;
 mod servers;
 mod launch_options;
@@ -188,7 +190,7 @@ impl Engine {
             }
         }
         Ok(
-            json!({"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
+            json!({"curseEnabled":curse::enabled(),"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
         )
     }
     fn job(self: &Arc<Self>, action: String, mut payload: Value) -> Value {
@@ -490,6 +492,7 @@ impl Engine {
                 self.save_settings()?;
                 Ok(json!({}))
             }
+            "curse-add" => curse::install(self,&i,p,report),
             "mod-add" => {
                 self.idle(id)?;
                 mods::add(
@@ -761,6 +764,7 @@ impl Engine {
                     .write_all(format!("{command}\n").as_bytes())?;
                 Ok(json!({}))
             }
+            "world-copy" => worlds::copy_out(self,&i,p,&report),
             "world-backup" => {
                 let automatic=p["automatic"]==true;
                 let v=worlds::backup_all(self,id,if automatic{"自动备份"}else{"手动备份"},&report)?;
@@ -915,6 +919,8 @@ impl Engine {
                 p["loader"].as_str().unwrap_or("fabric"),
                 field(&p, "minecraft")?,
             ),
+            "curse-search" => curse::search(&p),
+            "curse-versions" => curse::versions(&p),
             "search" => mods::search(
                 p["query"].as_str().unwrap_or(""),
                 field(&p, "minecraft")?,
@@ -928,6 +934,7 @@ impl Engine {
                 field(&p, "minecraft")?,
                 p["loader"].as_str().unwrap_or("fabric"),
             ),
+            "wardrobe" => wardrobe::request(self,&p),
             "auth-start" => {
                 let client_id = self.settings.lock().unwrap()["clientId"]
                     .as_str()
@@ -964,9 +971,9 @@ impl Engine {
             }
             "lobby-create" | "clear-downloads" | "switch-player" | "offline-profile" | "remote-join" | "create" | "settings"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
-            | "logout" | "install" | "configure" | "mod-organize" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
+            | "logout" | "install" | "configure" | "mod-organize" | "curse-add" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
             | "gallery-toggle" | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
-            | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
+            | "world-copy" | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
                 Ok(self.job(action.into(), p))
             }
             _ => bail!("未知操作"),

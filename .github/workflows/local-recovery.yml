@@ -41,4 +41,4 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libssl-dev libdbus-1-dev pkg-config
-          cargo test --locked -p blocklink-service --lib -- backup_restore_and_duplicate_are_independent trash::tests:: launch_options::tests:: instance_import_ packs::tests:: managed::tests:: gallery:: finder:: account_switch_index_excludes_credentials classic_launch downloaded_invite servers::tests:: care::tests:: storage::tests:: update_rollback_toggle_and_stale_plan
+          cargo test --locked -p blocklink-service --lib -- curse:: wardrobe:: world_copy_never_overwrites_or_downgrades backup_restore_and_duplicate_are_independent trash::tests:: launch_options::tests:: instance_import_ packs::tests:: managed::tests:: gallery:: finder:: account_switch_index_excludes_credentials classic_launch downloaded_invite servers::tests:: care::tests:: storage::tests:: update_rollback_toggle_and_stale_plan
