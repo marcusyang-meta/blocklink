@@ -4,12 +4,19 @@ set -euo pipefail
 test "$(getenforce)" = Enforcing
 test ! -e /var/lib/blocklink-docker
 dnf -y -q install moby-engine docker-cli container-selinux jq openssl
-mkdir -p /etc/docker
-test ! -s /etc/docker/daemon.json || jq -e '."selinux-enabled" != false' /etc/docker/daemon.json
-if ! test -s /etc/docker/daemon.json; then echo '{"selinux-enabled":true}' >/etc/docker/daemon.json; fi
-systemctl start docker
+systemctl cat docker | grep ExecStart
+start_engine() {
+  systemctl restart docker || { journalctl -u docker -n 45 --no-pager; exit 1; }
+}
+start_engine
+if ! docker info --format '{{json .SecurityOptions}}' | grep -q selinux; then
+  mkdir -p /etc/docker
+  test ! -s /etc/docker/daemon.json
+  echo '{"selinux-enabled":true}' >/etc/docker/daemon.json
+  start_engine
+fi
 docker info --format '{{json .SecurityOptions}}' | tee security | grep selinux
-trap 'docker ps -a; journalctl -k --no-pager | grep "avc:  denied" | tail -10 || true' ERR
+trap 'echo "Guest failed at $LINENO"; docker ps -a; journalctl -k --no-pager | grep "avc:  denied" | tail -10 || true' ERR
 mkdir -p /srv/crafty/servers /srv/stage
 stage=/srv/stage
 cp kit/blocklink-service-linux-x86_64 "$stage/blocklink-service"
@@ -21,7 +28,7 @@ deploy
 docker exec blocklink-agent id
 ls -Zd /var/lib/blocklink-docker
 crafty=registry.gitlab.com/crafty-controller/crafty-4:latest
-docker pull "$crafty"
+docker pull "$crafty" || docker pull "$crafty"
 docker run -d --name crafty -p 127.0.0.1:8443:8443 \
   -v /srv/crafty/servers:/crafty/servers:Z "$crafty"
 for i in {1..120}; do
