@@ -37,8 +37,8 @@ jobs:
           curl -fsS --retry 15 --retry-connrefused http://127.0.0.1:1420/test/recovery.html
           CHROME="$(command -v google-chrome)" node "$RUNNER_TEMP/browser/recovery.mjs"
       - uses: Swatinem/rust-cache@v2
-      - name: Check real world and instance recovery on disk
+      - name: Check launch options, folder imports, world recovery and managed command boundaries
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq libssl-dev libdbus-1-dev pkg-config
-          cargo test --locked -p blocklink-service --lib -- backup_restore_and_duplicate_are_independent trash::tests::
+          cargo test --locked -p blocklink-service --lib -- backup_restore_and_duplicate_are_independent trash::tests:: launch_options::tests:: instance_import_ packs::tests:: managed::tests::

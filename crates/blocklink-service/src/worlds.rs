@@ -509,6 +509,47 @@ pub(super) fn execute(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn instance_import_preserves_source_and_forks_safely() -> Result<()> {
+        let tmp=tempfile::tempdir()?;
+        let e=Arc::new(Engine::new(&tmp.path().join("library"))?);
+        let src=tmp.path().join("old");
+        fixture(&src.join("saves/world"))?;
+        fs::write(src.join("options.txt"),b"fov:1")?;
+        fs::write(src.join("launcher_accounts.json"),b"private")?;
+        let run=|p:&Value|e.execute("instance-import",p,Arc::new(|_|{}));
+        let mut p=json!({"path":src,"name":"Example","minecraft":"1.20.1","includeWorlds":true,"sourceStopped":true});
+        assert!(run(&p).is_err());
+        assert!(e.ws.instances()?.is_empty());
+        p["minecraft"]=json!("1.21.1");
+        let a=run(&p)?;
+        assert_eq!(a["worlds"],1);
+        let id=field(&a,"id")?;
+        let game=e.ws.instance_dir(id)?.join("game");
+        assert!(game.join("saves/world/level.dat").exists());
+        assert!(!game.join("launcher_accounts.json").exists());
+        fs::write(game.join("options.txt"),b"fov:2")?;
+        assert_eq!(fs::read(src.join("options.txt"))?,b"fov:1");
+        let b=run(&json!({"sourceId":id,"name":"Fork","minecraft":"1.21.4","includeWorlds":true}))?;
+        let fork=e.ws.instance_dir(field(&b,"id")?)?.join("game");
+        assert_eq!(fs::read(fork.join("options.txt"))?,b"fov:2");
+        assert!(!fork.join("saves").exists());
+        assert!(game.join("saves/world/level.dat").exists());
+        Ok(())
+    }
+    #[test]
+    fn instance_import_invalid_mod_is_not_published() -> Result<()> {
+        let tmp=tempfile::tempdir()?;
+        let e=Arc::new(Engine::new(&tmp.path().join("library"))?);
+        let src=tmp.path().join("other");
+        fs::create_dir_all(src.join("mods"))?;
+        fs::write(src.join("mods/broken.jar"),b"not a jar")?;
+        let p=json!({"path":src,"name":"Invalid","minecraft":"1.21.1","loader":"fabric","loaderVersion":"0.16.10","sourceStopped":true});
+        assert!(e.execute("instance-import",&p,Arc::new(|_|{})).is_err());
+        assert!(e.ws.instances()?.is_empty());
+        Ok(())
+    }
+
     use super::*;
     fn fixture(path: &Path) -> Result<()> {
         fs::create_dir_all(path.join("region"))?;
@@ -812,4 +853,92 @@ mod tests {
             std::thread::sleep(Duration::from_millis(500));
         }
     }
+}
+
+/// Stage an offline game directory or a version fork outside the live library.
+/// Existing instances, authentication and invitations are never overwritten.
+pub(super) fn migrate(e:&Arc<Engine>, target:&Instance, p:&Value, report:&game::Reporter) -> Result<Value> {
+    ensure!(p["server"]!=true, "仅支持本地游戏实例");
+    let id=&target.instance_id;
+    let mut config=json!({"server":false,"port":25565,"javaPath":"","serverId":""});
+    let external=p.get("sourceId").is_none();
+    let source=if external {
+        ensure!(p["sourceStopped"]==true, "请确认源游戏已关闭");
+        let path=PathBuf::from(field(p,"path")?);
+        ensure!(path.is_absolute()&&path.is_dir(),"请选择游戏目录");
+        safe_tree(&path)?;
+        let path=path.canonicalize()?;
+        let root=e.ws.root().canonicalize()?;
+        ensure!(!path.starts_with(&root)&&!root.starts_with(&path),"不能导入启动器自身的数据目录");
+        ensure!(["mods","options.txt","saves","config","resourcepacks","shaderpacks","servers.dat"].iter()
+            .any(|n|path.join(n).exists()),"未识别游戏目录，请选择包含 mods、saves 或 options.txt 的目录");
+        path
+    }else{
+        let old_id=field(p,"sourceId")?;
+        e.idle(old_id)?;
+        let old=e.ws.instance(old_id)?;
+        let original=e.config(old_id);
+        ensure!(original["server"]!=true,"仅支持本地游戏实例");
+        ensure!(old.minecraft!=target.minecraft || old.loader!=target.loader,"请选择不同的游戏版本或加载器");
+        if !original["launchOptions"].is_null(){
+            config["launchOptions"]=launch_options::validate(&original["launchOptions"],false)?;
+        }
+        e.ws.instance_dir(old_id)?.join("game")
+    };
+    safe_tree(&source)?;
+    let tmp=tempfile::tempdir_in(e.ws.root())?;
+    let stage=Workspace::open(tmp.path())?;
+    stage.create_instance(target)?;
+    let game=stage.instance_dir(id)?.join("game");
+    let mut copied=Vec::new();
+    for name in ["options.txt","servers.dat","resourcepacks","shaderpacks","screenshots",
+                 "config","defaultconfigs","kubejs","scripts","mods"] {
+        if !external && !["options.txt","servers.dat","resourcepacks"].contains(&name){continue}
+        let path=source.join(name);
+        if !path.try_exists()? {continue}
+        safe_tree(&path)?;
+        ensure!(path.is_file()==matches!(name,"options.txt"|"servers.dat"),"文件类型错误：{name}");
+        report(format!("复制：{name}"));
+        copy_stable(&path,&game.join(name))?;
+        copied.push(name);
+    }
+    let mut worlds=0usize;
+    if external && p["includeWorlds"]==true && source.join("saves").try_exists()? {
+        let saves=source.join("saves");
+        safe_tree(&saves)?;
+        for entry in fs::read_dir(saves)? {
+            let entry=entry?;
+            let src=entry.path();
+            safe_tree(&src)?;
+            if !src.is_dir()||!src.join("level.dat").try_exists()?{continue}
+            safe_tree(&src.join("level.dat"))?;
+            let _lock=source_lock(&src)?;
+            check_version(&src,target)?;
+            report(format!("复制存档：{}",entry.file_name().to_string_lossy()));
+            let dest=game.join("saves").join(entry.file_name());
+            copy_stable(&src,&dest)?;
+            check_version(&dest,target)?;
+            worlds+=1;
+        }
+    }
+    ensure!(!external||!copied.is_empty()||worlds>0,"没有可导入的内容");
+    if game.join("mods").is_dir(){
+        for file in fs::read_dir(game.join("mods"))? {
+            let path=file?.path();
+            if path.is_file()&&path.extension().and_then(|s|s.to_str())==Some("jar") {
+                ensure!(!matches!(target.loader,Loader::Vanilla),"检测到 Mod，请选择匹配的加载器");
+            }
+        }
+        packs::register_local_mods(e,&stage,target,&game)?;
+    }
+    let published=e.ws.instance_dir(id)?;
+    ensure!(!published.exists(),"目标实例已存在");
+    fs::rename(stage.instance_dir(id)?,&published)?;
+    e.settings.lock().unwrap()["instances"][id]=config;
+    if let Err(error)=e.save_settings(){
+        if let Some(items)=e.settings.lock().unwrap()["instances"].as_object_mut(){items.remove(id);}
+        fs::rename(&published,stage.instance_dir(id)?)?;
+        return Err(error)
+    }
+    Ok(json!({"id":id,"worlds":worlds,"copied":copied}))
 }

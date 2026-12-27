@@ -214,11 +214,7 @@ fn prepare(e:&Arc<Engine>,p:&Value,pack:&Path,report:&game::Reporter)->Result<In
             let dest=safe_join(&game,name)?;fs::create_dir_all(dest.parent().unwrap())?;fs::copy(cache,dest)?;
         }
         report("导入配置、资源包与光影".into());overrides(&pack,&game)?;
-        let mut lock=mods::lock(&stage,&i)?;let mut ids=HashSet::new();let moddir=game.join("mods");if moddir.is_dir(){for entry in fs::read_dir(&moddir)?{transfers::check()?;let path=entry?.path();if !path.is_file()||path.extension().and_then(|x|x.to_str())!=Some("jar"){continue}
-            let (mod_id,version,side)=mods::inspect(&path,&i.loader).with_context(||format!("无法导入 {}",path.display()))?;if !ids.insert(mod_id.clone()){bail!("整合包包含重复模组：{mod_id}")}
-            let blob=e.ws.import_jar(&path)?;let dest=stage.blob_path(&blob.sha512)?;fs::create_dir_all(dest.parent().unwrap())?;if !dest.exists(){if fs::hard_link(e.ws.blob_path(&blob.sha512)?,&dest).is_err(){fs::copy(e.ws.blob_path(&blob.sha512)?,&dest)?;}}
-            lock.mods.push(Artifact{mod_id,version,file:path.file_name().unwrap().to_string_lossy().into_owned(),sha512:blob.sha512,bytes:blob.bytes,side,source:Source::Local,dependencies:vec![]});fs::remove_file(path)?;
-        }}mods::apply(&stage,&i,&lock)?;
+        register_local_mods(e,&stage,&i,&game)?;
         write_json(&stage.instance_dir(id)?.join("pack.json"),&json!({"sha512":digest,"name":v["name"],"version":v["versionId"],"project":p["project"],"versionId":p["version"]}))?;
         transfers::check()?;report("保存整合包实例".into());fs::rename(stage.instance_dir(id)?,&target)?;
     }else if read_json(&target.join("pack.json"))?["sha512"]!=digest{bail!("重试目标与整合包不一致")}
@@ -269,4 +265,13 @@ fn fixture(path:&Path,entries:&[(&str,Vec<u8>)])->Result<()>{let mut z=zip::ZipW
 #[test]fn portable_paths(){for p in ["../x","/x","a/../x","CON.txt","config/a.","config/a:b","a//b","a\\b"]{assert!(portable(p).is_err(),"{p}")}assert!(portable("config/sodium-options.json").is_ok());}
 #[test]fn client_selection(){assert!(!included(&json!({"env":{"client":"unsupported"}}),true));assert!(!included(&json!({"env":{"client":"optional"}}),false));assert!(included(&json!({}),false));}
 #[test]fn download_hosts(){assert!(allowed("https://cdn.modrinth.com/data/x"));for u in ["http://cdn.modrinth.com/a","https://127.0.0.1/a","https://cdn.modrinth.com.evil.org/a","https://a@cdn.modrinth.com/a"]{assert!(!allowed(u));}}
+}
+
+pub(super) fn register_local_mods(e:&Engine, stage:&Workspace, i:&Instance, game:&Path)->Result<()> {
+    let mut lock=mods::lock(stage,i)?;let mut ids=HashSet::new();let moddir=game.join("mods");if moddir.is_dir(){for entry in fs::read_dir(&moddir)?{transfers::check()?;let path=entry?.path();if !path.is_file()||path.extension().and_then(|x|x.to_str())!=Some("jar"){continue}
+            let (mod_id,version,side)=mods::inspect(&path,&i.loader).with_context(||format!("无法导入 {}",path.display()))?;if !ids.insert(mod_id.clone()){bail!("整合包包含重复模组：{mod_id}")}
+            let blob=e.ws.import_jar(&path)?;let dest=stage.blob_path(&blob.sha512)?;fs::create_dir_all(dest.parent().unwrap())?;if !dest.exists(){if fs::hard_link(e.ws.blob_path(&blob.sha512)?,&dest).is_err(){fs::copy(e.ws.blob_path(&blob.sha512)?,&dest)?;}}
+            lock.mods.push(Artifact{mod_id,version,file:path.file_name().unwrap().to_string_lossy().into_owned(),sha512:blob.sha512,bytes:blob.bytes,side,source:Source::Local,dependencies:vec![]});fs::remove_file(path)?;
+        }}mods::apply(stage,i,&lock)?;
+    Ok(())
 }

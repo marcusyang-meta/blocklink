@@ -93,7 +93,7 @@ fn validate(engine:&Engine,action:&str,p:&mut Value)->Result<()>{
     anyhow::ensure!(allowed.contains(&action)&&p.is_object(),"Action not permitted for a managed server");
     if action=="create"{anyhow::ensure!(engine.ws.instances()?.len()<30,"Managed host instance limit reached");p["server"]=json!(true);}
     else{let id=field(p,"id")?;engine.ws.instance(id)?;anyhow::ensure!(engine.config(id)["server"]==true,"Only server instances can be remotely administered");}
-    for key in ["javaPath","serverId","peerInvitation","remoteInvitation","lobbyInvitation"]{anyhow::ensure!(p.get(key).is_none(),"Local executables and invitations are not remote command parameters");}
+    for key in ["launchOptions","javaPath","serverId","peerInvitation","remoteInvitation","lobbyInvitation"]{anyhow::ensure!(p.get(key).is_none(),"Local executables and invitations are not remote command parameters");}
     Ok(())
 }
 fn config_path(root:&Path,relative:&str)->Result<PathBuf>{
@@ -180,7 +180,7 @@ pub(super) fn shutdown(engine:&Engine){
     use super::*;
     #[test] fn rejects_arbitrary_actions_and_client_instances()->Result<()>{
         let root=tempfile::tempdir()?;let e=Arc::new(Engine::new(root.path())?);
-        assert!(base("http://example.com").is_err());assert!(base("https://user@example.com").is_err());assert!(validate(&e,"settings",&mut json!({})).is_err());assert!(validate(&e,"create",&mut json!({"javaPath":"/bin/sh"})).is_err());
+        assert!(base("http://example.com").is_err());assert!(base("https://user@example.com").is_err());assert!(validate(&e,"settings",&mut json!({})).is_err());assert!(validate(&e,"create",&mut json!({"javaPath":"/bin/sh"})).is_err());assert!(validate(&e,"create",&mut json!({"launchOptions":{}})).is_err());
         let mut p=json!({"name":"server","server":false});validate(&e,"create",&mut p)?;assert_eq!(p["server"],true);Ok(())
     }
     #[test] fn lobby_origin_allows_https_and_loopback_http_only(){
