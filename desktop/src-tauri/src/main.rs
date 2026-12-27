@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use serde_json::Value;
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri::Emitter;
 use std::path::PathBuf;
 struct AppState(PathBuf);
 struct ServiceReady(std::sync::Arc<std::sync::Mutex<bool>>);
@@ -14,7 +16,22 @@ fn read_invite(path:PathBuf)->Option<String>{
     blocklink_service::invitation_url(&link)
 }
 #[tauri::command]
-fn startup_invite()->Option<String>{
+fn enable_invites(app:tauri::AppHandle)->Result<(),String>{
+    #[cfg(any(target_os="linux",target_os="windows"))]
+    {
+        if !app.deep_link().is_registered("blocklink").unwrap_or(false) {
+            app.deep_link().register("blocklink").map_err(|_|"请使用邀请文件，或在启动器中粘贴邀请链接".to_owned())?;
+        }
+        return Ok(())
+    }
+    #[cfg(not(any(target_os="linux",target_os="windows")))]
+    {let _=app;Err("请使用安装版打开邀请链接".to_owned())}
+}
+#[tauri::command]
+fn startup_invite(app:tauri::AppHandle)->Option<String>{
+    if let Ok(Some(urls))=app.deep_link().get_current(){
+        if let Some(valid)=urls.iter().find_map(|u|blocklink_service::room_link(u.as_str())){return Some(valid)}
+    }
     let args:Vec<_>=std::env::args_os().collect();
     if args.len()!=2{return None}
     read_invite(PathBuf::from(&args[1]))
@@ -181,12 +198,19 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending(std::sync::Mutex::new(None)))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             app.manage(ServiceReady(std::sync::Arc::new(std::sync::Mutex::new(false))));
             use tauri::Manager;
             app.manage(AppState(root.clone()));
+            let handle=app.handle().clone();
+            app.deep_link().on_open_url(move |event|{
+                if let Some(link)=event.urls().iter().find_map(|u|blocklink_service::room_link(u.as_str())){
+                    let _=handle.emit("blocklink-invitation",link);
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -201,6 +225,7 @@ fn main() {
             pick_world,
             pick_invite,
             startup_invite,
+            enable_invites,
             open_link,
             open_folder,
             open_content_backups

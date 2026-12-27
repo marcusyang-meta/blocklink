@@ -50,6 +50,11 @@ use std::{
 };
 
 /// Validate a downloaded invitation without making a connection.
+pub fn room_link(value:&str)->Option<String>{
+    let room=value.strip_prefix("blocklink://")?;
+    if room.contains('\\')||room.contains('@')||room.contains('%')||room.contains(".."){return None}
+    invitation_url(&format!("https://{room}"))
+}
 pub fn invitation_url(value:&str)->Option<String>{
     if value.len()>4096||value.trim().chars().any(|c|c.is_control()){return None}
     let url=reqwest::Url::parse(value.trim()).ok()?;
@@ -61,6 +66,10 @@ pub fn invitation_url(value:&str)->Option<String>{
 fn downloaded_invite_is_only_a_room(){
     let link=format!("https://example.com/invite/{}#{}","a".repeat(32),"b".repeat(64));
     assert_eq!(invitation_url(&link),Some(link.clone()));
+    assert_eq!(room_link(&link.replace("https://","blocklink://")),Some(link.clone()));
+    for bad in ["blocklink://example.org/delete","blocklink://evil@host/invite/no","file:///etc/hosts","blocklink://example.org/invite/123#abc"]{
+        assert_eq!(room_link(bad),None);
+    }
     for bad in [link.replace("https:","file:"),link.replace("example.com","user@example.com"),link.replace("#","?a=b#"),link.replace("invite","other")]{
         assert!(invitation_url(&bad).is_none())
     }
