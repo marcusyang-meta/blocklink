@@ -602,6 +602,9 @@ mod tests {
         host.execute("publish", &json!({"id":id}), report.clone())?;
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         host.settings.lock().unwrap()["instances"][id]["port"] = json!(listener.local_addr()?.port());
+        // Mirror launch's immutable environment without starting a real game server.
+        let instance_dir = host.ws.instance_dir(id)?;
+        fs::copy(instance_dir.join("published.json"), instance_dir.join("running-lock.json"))?;
         let child = Command::new("sleep").arg("540").spawn()?;
         host.children.lock().unwrap().insert(id.into(), child);
         let ticket = peer.invite(&host, id)?;

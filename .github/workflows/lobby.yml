@@ -1,5 +1,15 @@
 name: Cloudflare lobby
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish blocklink.jyang.dev from main after checks
+        type: boolean
+        default: false
+permissions:
+  contents: read
 jobs:
   worker:
     runs-on: ubuntu-latest
@@ -16,6 +26,42 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: pnpm exec wrangler secret list --help | grep -F -- --format
       - run: pnpm exec wrangler deploy --dry-run
         env:
           WRANGLER_SEND_METRICS: false
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
+    needs: worker
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency: blocklink-lobby-production
+    defaults:
+      run:
+        working-directory: lobby
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Verify existing deployment and publish
+        env:
+          WRANGLER_SEND_METRICS: false
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare deployment token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          pnpm exec wrangler secret list --format json > "$RUNNER_TEMP/worker-names.json"
+          for key in LOBBY_HOST_KEY TURN_KEY_ID TURN_KEY_API_TOKEN; do
+            jq -e --arg key "$key" 'any(.[]; .name == $key)' "$RUNNER_TEMP/worker-names.json" > /dev/null
+          done
+          pnpm exec wrangler deploy
+      - run: node test/check-production.mjs --live
