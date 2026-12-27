@@ -305,6 +305,7 @@ impl Engine {
         Ok(())
     }
     fn execute(self: &Arc<Self>, action: &str, p: &Value, report: game::Reporter) -> Result<Value> {
+        if action=="crafty-preview"||action=="crafty-copy"{return provision::migrate(self,p,action=="crafty-copy",report)}
         if action == "managed-deploy" { return provision::deploy(self, p, report); }
         if ["instance-delete", "instance-restore"].contains(&action) {
             return trash::execute(self, action, p);
@@ -819,7 +820,7 @@ impl Engine {
             "managed-probe" => provision::probe(&p),
             "managed-register" => managed::register(self,&p),
             "managed-status" | "managed-command" | "managed-revoke" => managed::owner_request(self,action,&p),
-            "managed-deploy" => Ok(self.job(action.into(),p)),
+            "crafty-preview" | "crafty-copy" | "managed-deploy" => Ok(self.job(action.into(),p)),
             "content-conflicts" => content::conflicts(self,field(&p,"id")?),
             "shader-state" => {let i=self.ws.instance(field(&p,"id")?)?;shaders::state(&self.ws,&i)},
             "preflight" => {let i=self.ws.instance(field(&p,"id")?)?;preflight::inspect(&self.ws,&i,None)},

@@ -643,6 +643,9 @@ mod tests {
         fixture(&source)?;
         let i=e.ws.instance(&id)?;
         let report:game::Reporter=Arc::new(|_|{});
+        let dry=upload_source(&source,"1.21.1",None)?;
+        assert_eq!(dry["digest"],upload_source(&source,"1.21.1",Some(&temp.path().join("exported")))?["digest"]);
+        assert!(upload_source(&source,"1.21.2",None).is_err());
         let target=instance(&e,false,"1.21.2")?;
         let old=instance(&e,false,"1.20.5")?;
         assert!(copy_out(&e,&i,&json!({"folder":"original","target":old,"upgrade":true}),&report).is_err());
@@ -1025,4 +1028,25 @@ pub(super) fn copy_out(e:&Engine,i:&Instance,p:&Value,report:&game::Reporter)->R
     let folder=format!("Blocklink-{}-{}-{}",i.minecraft,auth::now(),uuid::Uuid::new_v4());
     fs::rename(stage,dest.join(&folder))?;
     Ok(json!({"folder":folder}))
+}
+
+pub(super) fn upload_source(src:&Path,mc:&str,stage:Option<&Path>)->Result<Value>{
+    ensure!(src.is_absolute()&&src.is_dir(),"请选择世界文件夹");
+    safe_tree(src)?;
+    safe_tree(&src.join("level.dat"))?;
+    let _lock=source_lock(src)?;
+    let info=metadata(src)?;
+    ensure!(info["minecraft"]==mc,"世界和目标服务器版本不同");
+    let mut map=BTreeMap::new();
+    snapshot(src,stage,0,&mut map,src)?;
+    let mut digest=Sha256::new();
+    let mut total=0u64;
+    for (name,hash) in &map{
+        let path=name.to_str().context("文件名无法识别")?.replace(std::path::MAIN_SEPARATOR,"/");
+        crate::packs::portable(&path)?;
+        let len=fs::metadata(src.join(name))?.len();
+        total=total.checked_add(len).context("存档太大")?;
+        digest.update((path.len() as u64).to_le_bytes());digest.update(path.as_bytes());digest.update(hash);
+    }
+    Ok(json!({"digest":format!("{:x}",digest.finalize()),"files":map.len(),"bytes":total,"world":info["name"],"mods":0,"skipped":0}))
 }

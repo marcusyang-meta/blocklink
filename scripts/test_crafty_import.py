@@ -24,6 +24,18 @@ class ImportTest(unittest.TestCase):
     def scan(self, loader="vanilla"):
         return ci.inventory(self.root, 25602, loader)
 
+    def test_preview_rejects_changes_before_docker(self):
+        import json
+        args = ["crafty_import.py", str(self.root), "--minecraft=1.21.1", "--loader=vanilla"]
+        with patch("sys.argv", args), patch("sys.stdout", new_callable=io.StringIO) as output:
+            ci.main()
+            preview = json.loads(output.getvalue())
+        (self.world / "level.dat").write_bytes(b"new save")
+        with patch("sys.argv", args + ["--apply","--expect-digest="+preview["digest"]]), patch.object(ci,"migrate") as migrate:
+            with self.assertRaisesRegex(ValueError, "Snapshot changed"):
+                ci.main()
+            migrate.assert_not_called()
+
     def test_snapshot(self):
         before = self.props.read_bytes()
         (self.root / "server.jar").touch()

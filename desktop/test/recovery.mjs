@@ -17,6 +17,16 @@ try{
   return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
  };
  const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('bring');
+ assert.ok(await button('先检查备份').isDisabled());
+ await page.getByLabel('服务器上的备份文件夹').fill('/backups/game');
+ await button('先检查备份').click();
+ assert.equal((await called('crafty-preview')).snapshot,'/backups/game');
+ await button('复制为新服务器').waitFor();
+ assert.ok(await button('复制为新服务器').isDisabled());
+ await page.getByRole('checkbox').check();
+ await button('复制为新服务器').click();
+ assert.equal((await called('crafty-copy')).digest,'reviewed');
  await open('skin');
  await page.locator('summary').first().click();
  await button('恢复默认皮肤').click();
