@@ -38,3 +38,14 @@ test('homepage, translations and invitations work without room data',async()=>{
   }
  }
 });
+
+test('preview and zoom link follow the same locale, explicit switch wins',async()=>{
+ for(const [path,language,locale] of [['/','en-US,en;q=0.9','en'],['/','zh-TW,en;q=0.9','zh-CN'],['/?lang=zh','en-US','zh-CN'],['/en/','zh-CN','en'],['/','en;q=0.1,zh;q=0.9','zh-CN']]){
+  const r=await worker.fetch(new Request('https://example.test'+path,{headers:{'Accept-Language':language}}),{});
+  const html=await r.text();
+  assert.ok(html.includes('<html lang="'+locale+'">'));
+  assert.equal(html.split('/assets/launcher-'+locale+'.webp').length,3);
+  assert.equal(r.headers.get('Vary'),'Accept-Language');
+  assert.ok(html.includes(locale==='en'?'href="/?lang=zh"':'href="/en/"'));
+ }
+});

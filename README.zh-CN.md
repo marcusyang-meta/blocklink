@@ -4,7 +4,7 @@
 
 [English](README.md) · [官网](https://blocklink.jyang.dev/) · [下载](https://github.com/marcusyang-meta/blocklink/releases) · [反馈问题](https://github.com/marcusyang-meta/blocklink/issues/new/choose)
 
-![Blocklink 实际界面](lobby/public/assets/launcher.png)
+![Blocklink 实际界面](lobby/public/assets/launcher-zh-CN.webp)
 
 ## 可以做什么
 
