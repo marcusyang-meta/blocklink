@@ -6,7 +6,7 @@ try {
  for (const lang of ['en','zh-CN']) {
   const page=await browser.newPage({locale:lang,viewport:{width:1280,height:800}});
   const errors=[];
-  page.on('pageerror',e=>{console.error(e.message);errors.push(e.message)});
+  page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message)});
   await page.addInitScript(locale=>{
    localStorage.setItem('blocklink.language',locale);
    const names=locale==='en'?['Pine Valley','Sky Islands','Creative Studio']:['松林山谷','浮空群岛','创意工坊'];
@@ -15,9 +15,11 @@ try {
     config:{server:false},installed:true,running:false,mods:[],receipt:null,published:false
    }));
    const status={instances,jobs:[],settings:{},account:{name:'Alex',id:'demo'},store:{bytes:0},platform:'Windows / x64',serviceVersion:'0.1.4'};
+   window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener:()=>{}};
    window.__TAURI_INTERNALS__={transformCallback:()=>1,unregisterCallback:()=>{},invoke:async(cmd,p)=>{
     if(cmd!=='call')return null;
     if(p.action==='status')return status;
+    if(p.action==='home-summary')return {items:[]};
     if(['peer-status','lobby-status'].includes(p.action))return {connections:[],rooms:[],bridges:[]};
     return [];
    }};
