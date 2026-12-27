@@ -206,12 +206,12 @@ impl Peer {
             Ok(lock)
         })
     }
-    fn download(&self, engine: &Engine, d: &Value, m: &blocklink_model::Artifact) -> Result<()> {
+    fn download(&self, engine: &Engine, d: &Value, hash:&str, bytes:u64) -> Result<()> {
         let mut temp = tempfile::NamedTempFile::new_in(engine.ws.root().join("downloads"))?;
         runtime().block_on(async {
-            let (_conn, mut send, recv) = self.request(d, "blob", Some(&m.sha512)).await?;
+            let (_conn, mut send, recv) = self.request(d, "blob", Some(hash)).await?;
             send.finish().map_err(err)?;
-            let mut input = AsyncReadExt::take(recv, m.bytes + 1);
+            let mut input = AsyncReadExt::take(recv, bytes.checked_add(1).context("文件过大")?);
             let mut file = tokio::fs::File::from_std(temp.reopen()?);
             let count = tokio::time::timeout(
                 Duration::from_secs(300),
@@ -219,13 +219,13 @@ impl Peer {
             )
             .await??;
             file.flush().await?;
-            if count != m.bytes {
+            if count != bytes {
                 bail!("Mod 文件长度不匹配")
             }
             Ok::<_, anyhow::Error>(())
         })?;
         temp.flush()?;
-        if hash_file(temp.path(), "sha512")? != m.sha512 {
+        if hash_file(temp.path(), "sha512")? != hash {
             bail!("Mod 文件校验失败")
         }
         engine.ws.import_jar(temp.path())?;
@@ -349,14 +349,11 @@ async fn serve_stream(
             "blob" => {
                 let lock = engine.publish_lock(id)?;
                 let hash = field(&p, "hash")?;
-                let m = lock
-                    .mods
-                    .iter()
-                    .find(|m| m.sha512 == hash && m.side != Side::Server)
+                let size=lock.mods.iter().find(|m|m.sha512==hash&&m.side!=Side::Server).map(|m|m.bytes)
+                    .or_else(||lock.content.as_ref().filter(|c|c.sha512==hash).map(|c|c.bytes))
                     .context("文件不在已发布环境中")?;
-                let owned = engine.clone();
-                let hash = m.sha512.clone();
-                let size = m.bytes;
+                let owned=engine.clone();
+                let hash=hash.to_owned();
                 let path = tokio::task::spawn_blocking(move || {
                     owned.ws.verify_blob(&hash, size)?;
                     Ok::<_, anyhow::Error>(owned.ws.blob_path(&hash)?)
@@ -494,13 +491,19 @@ pub(super) fn sync(
     let peer = existing(engine)?;
     report("通过加密联机连接检查服务器 Mods".into());
     let mut target = peer.manifest(&d)?;
-    if target.content.is_some(){bail!("This room shares configuration. Use a Blocklink lobby invitation to synchronize it.")}
+    target.validate()?;
     i.accepts(&target)?;
     target.mods.retain(|m| m.side != Side::Server);
+    if let Some(bundle)=&target.content{
+        if engine.ws.verify_blob(&bundle.sha512,bundle.bytes).is_err(){
+            report("同步房主分享的游戏设置".into());
+            peer.download(engine,&d,&bundle.sha512,bundle.bytes)?;
+        }
+    }
     for m in &target.mods {
         if engine.ws.verify_blob(&m.sha512, m.bytes).is_err() {
             report(format!("同步 Mod · {}", m.mod_id));
-            peer.download(engine, &d, m)?
+            peer.download(engine,&d,&m.sha512,m.bytes)?
         }
     }
     for m in mods::lock(&engine.ws, i)?
@@ -517,6 +520,7 @@ pub(super) fn sync(
         }
     }
     target.validate()?;
+    crate::content::apply(engine,&i.instance_id,target.content.as_ref())?;
     mods::apply(&engine.ws, i, &target)?;
     Ok(())
 }

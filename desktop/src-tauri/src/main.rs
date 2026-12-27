@@ -4,6 +4,29 @@ use std::path::PathBuf;
 struct AppState(PathBuf);
 struct ServiceReady(std::sync::Arc<std::sync::Mutex<bool>>);
 mod updates;
+fn read_invite(path:PathBuf)->Option<String>{
+    use std::io::Read;
+    if path.extension()?.to_str()? != "blocklink" {return None}
+    let meta=std::fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file()||meta.len()>4096{return None}
+    let mut link=String::new();
+    std::fs::File::open(path).ok()?.take(4097).read_to_string(&mut link).ok()?;
+    blocklink_service::invitation_url(&link)
+}
+#[tauri::command]
+fn startup_invite()->Option<String>{
+    let args:Vec<_>=std::env::args_os().collect();
+    if args.len()!=2{return None}
+    read_invite(PathBuf::from(&args[1]))
+}
+#[tauri::command]
+async fn pick_invite(app:tauri::AppHandle)->Result<Option<String>,String>{
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move ||{
+        let Some(file)=app.dialog().file().add_filter("Blocklink",&["blocklink"]).blocking_pick_file() else{return Ok(None)};
+        read_invite(PathBuf::from(file.to_string())).map(Some).ok_or_else(||"邀请文件无效，请向房主索取新邀请".to_owned())
+    }).await.map_err(|e|e.to_string())?
+}
 #[tauri::command]
 async fn pick_world(app: tauri::AppHandle) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
@@ -176,6 +199,8 @@ fn main() {
             updates::check_update,
             updates::install_update,
             pick_world,
+            pick_invite,
+            startup_invite,
             open_link,
             open_folder,
             open_content_backups

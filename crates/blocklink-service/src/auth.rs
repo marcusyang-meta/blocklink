@@ -22,6 +22,79 @@ fn entry(root: &Path) -> Result<keyring::Entry> {
         &format!("minecraft-{}", root.display()),
     )?)
 }
+static CHANGES:std::sync::Mutex<()>=std::sync::Mutex::new(());
+fn valid_id(id:&str)->Result<()>{
+    if id.len()!=32||!id.bytes().all(|b|b.is_ascii_hexdigit()){bail!("无效的玩家编号")}
+    Ok(())
+}
+fn index(root:&Path)->Result<Value>{
+    let file=root.join("players.json");
+    if file.try_exists()?{return read_json(&file)}
+    let mut book=json!({"profiles":{},"selected":null});
+    match entry(root)?.get_password(){
+        Ok(raw)=>{
+            let a:Value=serde_json::from_str(&raw)?;
+            let id=field(&a,"id")?;
+            valid_id(id)?;
+            book["profiles"][id]=json!({"name":a["name"],"legacy":true});
+            book["selected"]=json!(id);
+        }
+        Err(keyring::Error::NoEntry)=>{},
+        Err(e)=>return Err(e.into())
+    }
+    Ok(book)
+}
+fn profile_entry(root:&Path,book:&Value,id:&str)->Result<keyring::Entry>{
+    valid_id(id)?;
+    if book["profiles"][id]["legacy"]==true{return entry(root)}
+    Ok(keyring::Entry::new("app.blocklink.launcher",&format!("player-{id}-{}",root.display()))?)
+}
+fn active_entry(root:&Path)->Result<keyring::Entry>{
+    if !root.join("players.json").try_exists()?{return entry(root)}
+    let book=index(root)?;
+    profile_entry(root,&book,book["selected"].as_str().ok_or_else(||anyhow::anyhow!("请先登录"))?)
+}
+fn update_index(book:&mut Value,a:&Value)->Result<()>{
+    let id=field(a,"id")?;
+    valid_id(id)?;
+    if !book["profiles"].is_object(){bail!("玩家列表损坏")}
+    let legacy=book["profiles"][id]["legacy"]==true;
+    book["profiles"][id]=json!({"name":field(a,"name")?,"legacy":legacy});
+    book["selected"]=json!(id);
+    Ok(())
+}
+fn remember(root:&Path,a:&Value)->Result<()>{
+    let _guard=CHANGES.lock().unwrap();
+    let mut book=index(root)?;
+    update_index(&mut book,a)?;
+    profile_entry(root,&book,field(a,"id")?)?.set_password(&serde_json::to_string(a)?)?;
+    write_json(&root.join("players.json"),&book)
+}
+pub fn profiles(root:&Path)->Value{
+    let book=read_json(&root.join("players.json")).unwrap_or_default();
+    json!(book["profiles"].as_object().into_iter().flatten().filter(|(id,_)|valid_id(id).is_ok()).map(|(id,row)|json!({"id":id,"name":row["name"].as_str()})).collect::<Vec<_>>())
+}
+pub fn select(root:&Path,id:&str)->Result<()>{
+    let _guard=CHANGES.lock().unwrap();
+    let mut book=index(root)?;
+    if !book["profiles"][id].is_object(){bail!("请重新登录这位玩家")}
+    let raw=profile_entry(root,&book,id)?.get_password().map_err(|_|anyhow::anyhow!("请重新登录这位玩家"))?;
+    let a:Value=serde_json::from_str(&raw)?;
+    if field(&a,"id")?!=id{bail!("请重新登录这位玩家")}
+    update_index(&mut book,&a)?;
+    write_json(&root.join("players.json"),&book)
+}
+#[test]
+fn account_switch_index_excludes_credentials(){
+    let mut b=json!({"profiles":{}});
+    for n in [1,2,1]{
+        update_index(&mut b,&json!({"id":format!("{n:032x}"),"name":"Test","token":"secret","refresh":"secret"})).unwrap();
+    }
+    assert!(!b.to_string().contains("secret"));
+    assert_eq!(b["profiles"].as_object().unwrap().len(),2);
+    assert_eq!(b["selected"],format!("{:032x}",1));
+    assert!(valid_id("../other").is_err());
+}
 pub fn start(client_id: &str) -> Result<Value> {
     if uuid::Uuid::parse_str(client_id).is_err(){bail!("微软登录暂未开放，请先使用本地玩家")}
     let response=client()?
@@ -71,7 +144,7 @@ pub fn poll(root: &Path, client_id: &str, code: &str) -> Result<Value> {
         bail!("{}",oauth_error(&ms))
     }
     let account = exchange(client_id, ms)?;
-    entry(root)?.set_password(&serde_json::to_string(&account)?)?;
+    remember(root,&account)?;
     Ok(public(&account))
 }
 fn exchange(client_id: &str, ms: Value) -> Result<Value> {
@@ -90,7 +163,7 @@ fn exchange(client_id: &str, ms: Value) -> Result<Value> {
     )
 }
 pub fn account(root: &Path) -> Result<Value> {
-    let e = entry(root)?;
+    let e = active_entry(root)?;
     let mut a: Value = serde_json::from_str(
         &e.get_password()
             .map_err(|_| anyhow::anyhow!("请先登录拥有 Minecraft Java 版的微软账户"))?,
@@ -135,16 +208,22 @@ pub fn offline(name: &str) -> Result<Value> {
 }
 
 pub fn status(root: &Path) -> Value {
-    entry(root)
+    active_entry(root)
         .and_then(|e| Ok(serde_json::from_str::<Value>(&e.get_password()?)?))
         .map(|v| public(&v))
         .unwrap_or(Value::Null)
 }
 pub fn logout(root: &Path) -> Result<()> {
-    match entry(root)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.into()),
+    let _guard=CHANGES.lock().unwrap();
+    let mut book=index(root)?;
+    let Some(id)=book["selected"].as_str().map(String::from) else{return Ok(())};
+    match profile_entry(root,&book,&id)?.delete_credential(){
+        Ok(())|Err(keyring::Error::NoEntry)=>{},
+        Err(e)=>return Err(e.into())
     }
+    book["profiles"].as_object_mut().ok_or_else(||anyhow::anyhow!("玩家列表损坏"))?.remove(&id);
+    book["selected"]=Value::Null;
+    write_json(&root.join("players.json"),&book)
 }
 
 #[cfg(test)]

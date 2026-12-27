@@ -24,6 +24,18 @@ export function Discover({item,jobs,refresh,browse}:{item:Json;jobs:Json[];refre
   api('gallery-search',{id,kind,query:term,offset}).then(r=>{if(live)setResult(r)}).catch(e=>{if(live)fail(String(e))});
   return ()=>{live=false};
  },[id,kind,term,offset,attempt,blocked]);
+ const [packs,setPacks]=useState<Json[]>([]);
+ useEffect(()=>{
+  let live=true;setPacks([]);
+  if(kind!=='resourcepack'&&(kind!=='datapack'||!folder))return;
+  api('gallery-list',{id,folder,kind}).then(r=>{if(live)setPacks(r?.packs||[])}).catch(e=>{if(live)fail(String(e))});
+  return ()=>{live=false}
+ },[id,kind,folder,task?.status,attempt]);
+ const toggle=async(pack:Json)=>{
+  lock(true);fail('');setJob('');
+  try{const r=await api('gallery-toggle',{id,kind,folder,file:pack.file,restore:pack.disabled});setJob(r.jobId);await refresh()}
+  catch(e){fail(String(e))}finally{lock(false)}
+ };
  const install=async(project:string)=>{
   lock(true);fail('');setJob('');
   try{const r=await api('gallery-install',{id,kind,folder,project});setJob(r.jobId);await refresh()}
@@ -42,12 +54,15 @@ export function Discover({item,jobs,refresh,browse}:{item:Json;jobs:Json[];refre
     <button className="button"><Search size={16}/>{t("搜索")}</button>
    </form>
    {kind==='datapack'&&<div className="panel settings-card">{worlds.length?<label>{t("安装到哪个世界？")}
-    <Select value={folder} onChange={e=>choose(e.target.value)}><option value="">{t("选择世界")}</option>
+    <Select disabled={working} value={folder} onChange={e=>choose(e.target.value)}><option value="">{t("选择世界")}</option>
      {worlds.map(w=><option value={w.folder} key={w.folder}>{w.name} · {w.folder}</option>)}</Select></label>:<p>{t("请先在这个版本下创建一个世界。")}</p>}</div>}
    <p>{item.running?t("请先退出游戏再安装。"):kind==='datapack'?t("安装前会自动备份存档。"):kind==='shader'?t("安装后自动启用。需要时会一起安装 Iris 和依赖。"):t("安装后请在游戏的资源包设置中启用。")}</p>
+   {packs.length>0&&<details className="panel settings-card"><summary>{t("已下载")} · {packs.length}</summary>
+    {packs.map(pack=><div key={pack.file+String(pack.disabled)} className="discover-buttons"><span>{pack.file}</span>
+     <button disabled={working||item.running} className="button" onClick={()=>toggle(pack)}>{pack.disabled?t("恢复使用"):t("暂时停用")}</button></div>)}</details>}
    {working&&<p role="status"><ServiceMessage text={task?.message||t("正在提交任务…")} progress/></p>}
    {(error||task?.status==='error')&&<div role="alert" className="alert"><ServiceMessage text={error||task?.message}/><button className="button" onClick={()=>{retry(n=>n+1);setJob('')}}>{t("重试")}</button></div>}
-   {task?.status==='done'&&<p role="status" className="notice">{t("已安装")} · {task.result?.file}</p>}
+   {task?.status==='done'&&<p role="status" className="notice">{task.action==='gallery-toggle'?t("已调整"):t("已安装")} · {task.result?.file}</p>}
    {!result&&!error&&<p>{t("正在查找…")}</p>}
    {result?.hits?.length===0&&<p>{t("暂时没有匹配的内容，换个关键词试试。")}</p>}
    {result?.hits?.map((h:Json)=><article key={h.project_id} className="discovery-entry panel">

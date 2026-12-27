@@ -46,7 +46,7 @@ fn base_url(value: &str) -> Result<reqwest::Url> {
     }
     Ok(url)
 }
-fn parse(invitation: &str) -> Result<(String, String, String)> {
+pub(super) fn parse(invitation: &str) -> Result<(String, String, String)> {
     if invitation.len() > 4096 {
         bail!("邀请过长")
     }

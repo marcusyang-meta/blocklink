@@ -23,6 +23,7 @@ mod auto_launch;
 mod home;
 mod care;
 mod storage;
+mod finder;
 mod gallery;
 mod servers;
 mod launch_options;
@@ -45,6 +46,22 @@ use std::{
     time::Duration,
 };
 
+/// Validate a downloaded invitation without making a connection.
+pub fn invitation_url(value:&str)->Option<String>{
+    if value.len()>4096||value.trim().chars().any(|c|c.is_control()){return None}
+    let url=reqwest::Url::parse(value.trim()).ok()?;
+    if url.scheme()!="https"||url.query().is_some()||!url.username().is_empty()||url.password().is_some(){return None}
+    let (base,room,key)=lobby::parse(url.as_str()).ok()?;
+    Some(format!("{base}invite/{room}#{key}"))
+}
+#[test]
+fn downloaded_invite_is_only_a_room(){
+    let link=format!("https://example.com/invite/{}#{}","a".repeat(32),"b".repeat(64));
+    assert_eq!(invitation_url(&link),Some(link.clone()));
+    for bad in [link.replace("https:","file:"),link.replace("example.com","user@example.com"),link.replace("#","?a=b#"),link.replace("invite","other")]{
+        assert!(invitation_url(&bad).is_none())
+    }
+}
 pub fn default_root() -> PathBuf {
     directories::ProjectDirs::from("app", "Blocklink", "Blocklink")
         .expect("用户数据目录不可用")
@@ -171,7 +188,7 @@ impl Engine {
             }
         }
         Ok(
-            json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
+            json!({"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
         )
     }
     fn job(self: &Arc<Self>, action: String, mut payload: Value) -> Value {
@@ -373,6 +390,12 @@ impl Engine {
             self.save_settings()?;
             return Ok(json!({"saved":true}));
         }
+        if action=="switch-player"{
+            auth::select(self.ws.root(),field(p,"player")?)?;
+            self.settings.lock().unwrap()["authMode"]=json!("microsoft");
+            self.save_settings()?;
+            return Ok(json!({}));
+        }
         if action == "offline-profile" {
             let account = auth::offline(field(p, "name")?)?;
             {
@@ -406,6 +429,7 @@ impl Engine {
         let config = self.config(id);
         let server = config["server"] == true;
         match action {
+            "gallery-toggle" => gallery::toggle(self,&i,p,report),
             "gallery-install" => gallery::install(self,&i,p,report),
             "shader-check" => {self.idle(id)?;anyhow::ensure!(!server,"服务器不加载光影");shaders::prepare(&self.ws,&i,field(p,"file")?,report)},
             "shader-apply" => {self.idle(id)?;shaders::apply(&self.ws,&i,field(p,"planId")?)},
@@ -881,7 +905,10 @@ impl Engine {
             "status" => self.status(),
             "trash-list" => trash::list(self),
             "server-status" => servers::status(field(&p,"address")?),
+            "find-games" => finder::find(&p),
+            "recommended-memory" => Ok(json!(finder::memory())),
             "disk-usage" => storage::usage(self),
+            "gallery-list" => gallery::list(self,&p),
             "gallery-search" => gallery::search(self,&p),
             "versions" => game::versions(),
             "loaders" => loader_versions(
@@ -935,10 +962,10 @@ impl Engine {
                 f.read_to_end(&mut b)?;
                 Ok(json!({"text":String::from_utf8_lossy(&b)}))
             }
-            "lobby-create" | "clear-downloads" | "offline-profile" | "remote-join" | "create" | "settings"
+            "lobby-create" | "clear-downloads" | "switch-player" | "offline-profile" | "remote-join" | "create" | "settings"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
             | "logout" | "install" | "configure" | "mod-organize" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
-            | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
+            | "gallery-toggle" | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
             | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
                 Ok(self.job(action.into(), p))
             }

@@ -37,6 +37,16 @@
     "category": "Game",
     "resources": [
       "notices/"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "blocklink"
+        ],
+        "name": "Blocklink invitation",
+        "role": "Viewer",
+        "mimeType": "application/x-blocklink-invitation"
+      }
     ]
   },
   "plugins": {
