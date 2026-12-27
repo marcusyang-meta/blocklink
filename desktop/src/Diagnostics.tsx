@@ -1,3 +1,4 @@
+import {Report} from './Report';
 import {t,getLocale,ServiceMessage} from './i18n';
 import React,{useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
@@ -12,5 +13,5 @@ const rules=[
 export function Diagnostics({id}:{id:string}){
  const [result,setResult]=useState<{title:string;tip:string;evidence:string}[]|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const check=async()=>{setBusy(true);setError('');try{const r=await invoke<{text:string}>('call',{action:'logs',payload:{id}});setResult(rules.flatMap(rule=>{const line=r.text.split('\n').find(l=>rule.pattern.test(l));return line?[{...rule,evidence:line.slice(0,600)}]:[]}))}catch(e){setError(String(e))}finally{setBusy(false)}};
- return <section className="panel settings-card"><h2>{t("启动诊断")}</h2><p>{t("在本机分析最近运行日志，给出可能原因。安装下载失败请同时查看任务中的错误。")}</p><button className="button" disabled={busy} onClick={check}>{busy?t("分析中…"):t("分析最近运行日志")}</button>{error&&<div className="alert">{<ServiceMessage text={error}/>}</div>}{result?.length===0&&<p>{t("日志中没有匹配到已知原因，或尚无日志。请在运行日志和任务中查看具体错误。")}</p>}{result?.map(r=><div key={r.title}><h3>{<ServiceMessage text={r.title}/>}</h3><p>{<ServiceMessage text={r.tip}/>}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.evidence}</pre></div>)}</section>
+ return <section className="panel settings-card"><h2>{t("启动诊断")}</h2><p>{t("在本机分析最近运行日志，给出可能原因。安装下载失败请同时查看任务中的错误。")}</p><button className="button" disabled={busy} onClick={check}>{busy?t("分析中…"):t("分析最近运行日志")}</button><Report id={id}/>{error&&<div className="alert">{<ServiceMessage text={error}/>}</div>}{result?.length===0&&<p>{t("日志中没有匹配到已知原因，或尚无日志。请在运行日志和任务中查看具体错误。")}</p>}{result?.map(r=><div key={r.title}><h3>{<ServiceMessage text={r.title}/>}</h3><p>{<ServiceMessage text={r.tip}/>}</p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.evidence}</pre></div>)}</section>
 }

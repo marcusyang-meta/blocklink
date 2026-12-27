@@ -4,6 +4,7 @@ use anyhow::ensure;
 fn detached(mut c: Value) -> Value {
     if let Some(o) = c.as_object_mut() {
         for key in [
+            "care",
             "shareToken",
             "peerToken",
             "peerEnabled",
@@ -98,6 +99,7 @@ pub(super) fn execute(e: &Arc<Engine>, action: &str, p: &Value) -> Result<Value>
         let mut locks = Vec::new();
         world_locks(&dir, 0, &mut locks)?;
         lobby::close(e, id)?;
+        care::stop(e,id);
         if let Some(peer) = e.peer.lock().unwrap().as_ref() {
             peer.close_bridge(id);
         }

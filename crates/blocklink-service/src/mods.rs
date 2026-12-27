@@ -438,7 +438,9 @@ pub fn prepare_updates(ws: &Workspace, i: &Instance, server: bool, report: Repor
     let mut resolver = Resolver { ws, i, server, report: report.clone(), visiting: HashSet::new(), resolved: HashMap::new(), projects: HashMap::new(), stable_only: false, incompatible: Vec::new(), choices: HashMap::new() };
     let mut targets = Vec::new();
     let mut skipped = Vec::new();
+    let prefs=labels(ws,i)?;
     for artifact in &before.mods {
+        if prefs[artifact.mod_id.as_str()]["pinned"]==true {continue}
         if let Source::Modrinth { project_id, version_id } = &artifact.source {
             report(format!("检查更新 · {}", artifact.mod_id));
             let versions = project_versions(project_id, &i.minecraft, i.loader.kind())?;
@@ -461,6 +463,7 @@ pub fn prepare_updates(ws: &Workspace, i: &Instance, server: bool, report: Repor
         after.mods.retain(|m| m.mod_id != artifact.mod_id);
         after.mods.push(artifact);
     }
+    check_pins(&before,&after,&prefs)?;
     after.mods.sort_by(|a,b| a.mod_id.cmp(&b.mod_id));
     i.accepts(&after)?;
     let changes: Vec<_> = after.mods.iter().filter_map(|a| {
@@ -542,6 +545,7 @@ pub fn apply_updates(ws: &Workspace, i: &Instance, plan_id: &str) -> Result<Valu
     if serde_json::to_value(lock(ws,i)?)? != plan["before"] { bail!("实例 Mods 已改变，请重新检查更新"); }
     if plan["blocked"].as_array().is_some_and(|b| !b.is_empty()) {bail!("兼容方案仍有未解决项目，不能应用");}
     let after: Lockfile=serde_json::from_value(plan["after"].clone())?;
+    check_pins(&lock(ws,i)?,&after,&labels(ws,i)?)?;
     let mut target=i.clone();
     target.minecraft=after.environment.minecraft.clone();target.loader=after.environment.loader.clone();
     target.accepts(&after)?;
@@ -597,6 +601,10 @@ mod tests {
         assert!(apply_updates(&ws,&i,"blocked").is_err());
         assert_eq!(lock(&ws,&i)?.mods[0].version,"1.0");
         write_json(&plan,&json!({"id":"plan","before":old,"after":target}))?;
+        organize(&ws,&i,&json!({"ids":["example"],"pinned":true,"group":"Keep"}))?;
+        assert_eq!(labels(&ws,&i)?["example"]["group"],"Keep");
+        assert!(apply_updates(&ws,&i,"plan").is_err());
+        organize(&ws,&i,&json!({"ids":["example"],"pinned":false}))?;
         let result=apply_updates(&ws,&i,"plan")?;
         assert_eq!(lock(&ws,&i)?.mods[0].version,"2.0");
         assert_eq!(lock(&ws,&i)?.mods[0].mod_id,"renamed-example");
@@ -902,4 +910,46 @@ pub fn recover_environments(ws:&Workspace)->Result<()> {
         }
     }
     Ok(())
+}
+
+pub(super) fn labels(ws:&Workspace,i:&Instance)->Result<Value>{
+    let path=ws.instance_dir(&i.instance_id)?.join("mod-labels.json");
+    if path.exists(){read_json(&path)}else{Ok(json!({}))}
+}
+fn check_pins(before:&Lockfile,after:&Lockfile,prefs:&Value)->Result<()>{
+    for m in &before.mods{
+        if prefs[m.mod_id.as_str()]["pinned"]==true &&
+            !after.mods.iter().any(|n|n.mod_id==m.mod_id&&n.sha512==m.sha512){
+            bail!("{} 已锁定版本，请先解锁再更新",m.mod_id);
+        }
+    }
+    Ok(())
+}
+pub(super) fn organize(ws:&Workspace,i:&Instance,p:&Value)->Result<Value>{
+    let mut prefs=labels(ws,i)?;
+    let mut current=lock(ws,i)?;
+    let ids=p["ids"].as_array().context("请选择模组")?;
+    let chosen:HashSet<&str>=ids.iter().filter_map(|v|v.as_str()).collect();
+    let removed:Vec<_>=current.mods.iter().filter(|m|chosen.contains(m.mod_id.as_str())).cloned().collect();
+    anyhow::ensure!(!ids.is_empty()&&removed.len()==ids.len(),"模组列表已变化，请重新选择");
+    if p["disable"]==true {
+        current.mods.retain(|m|!chosen.contains(m.mod_id.as_str()));
+        i.accepts(&current).context("其他模组仍依赖选中的内容")?;
+        snapshot(ws,i,"批量停用前")?;
+        for m in &removed{
+            blocklink_model::validate_mod_id(&m.mod_id)?;
+            write_json(&ws.instance_dir(&i.instance_id)?.join(format!("mod-disabled-{}.json",m.mod_id)),m)?;
+        }
+        apply(ws,i,&current)?;
+    }else{
+        for id in chosen {
+            if let Some(group)=p["group"].as_str(){
+                anyhow::ensure!(group.chars().count()<=40,"分组名称太长");
+                prefs[id]["group"]=json!(group.trim());
+            }
+            if let Some(locked)=p["pinned"].as_bool(){prefs[id]["pinned"]=json!(locked);}
+        }
+        write_json(&ws.instance_dir(&i.instance_id)?.join("mod-labels.json"),&prefs)?;
+    }
+    Ok(json!({"count":removed.len()}))
 }

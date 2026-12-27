@@ -17,6 +17,17 @@ try{
   return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
  };
  const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('care');
+ await page.locator('summary').first().click();
+ await page.getByLabel('每天自动备份世界').check();
+ await page.getByLabel('意外退出后自动重启').check();
+ assert.deepEqual(JSON.parse(await page.locator('output').innerText()),{backup:true,restart:true});
+ const redacted=await page.evaluate(()=>window.clean('WARN password=private\\nERROR disk /home/tester/foo\\nERROR 192.168.1.3'));
+ assert.ok(!/private|tester|192/.test(redacted)&&redacted.includes('disk'));
+ await open('mods');
+ await button('选择当前列表').click();
+ await button('锁定版本').click();
+ assert.deepEqual(await called('mod-organize'),{id:'a',ids:['iris'],pinned:true});
  await open('favorites');
  await page.getByLabel('服务器地址').fill('localhost:25601');
  await button('收藏').click();
