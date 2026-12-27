@@ -34,7 +34,7 @@ jobs:
           version: 11
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev libsecret-1-dev patchelf xvfb libgl1-mesa-dri mesa-utils
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev libsecret-1-dev patchelf xvfb xauth x11-xserver-utils libxxf86vm1 libxrandr2 libxext6 libxtst6 libxi6 libgl1 libglx-mesa0 libgl1-mesa-dri mesa-utils
       - name: Rust tools
         run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
       - uses: actions/setup-python@v5
@@ -74,7 +74,10 @@ jobs:
         timeout-minutes: 25
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
+          ALSOFT_DRIVERS: 'null'
+          JAVA_TOOL_OPTIONS: '-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true'
         run: |
+          xvfb-run -a xrandr --query
           result=0
           for version in 1.8.9 1.12.2; do
             xvfb-run -a dbus-run-session -- python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --classic "$version" --report "cloud-checks/classic-$version.json" || result=1

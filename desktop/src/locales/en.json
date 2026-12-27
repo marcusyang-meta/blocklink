@@ -938,5 +938,7 @@
   "调整游戏内容": "Manage game content",
   "整理模组": "Organize mods",
   "安装模组和依赖": "Install mods and dependencies",
-  "切换玩家": "Switch player"
+  "切换玩家": "Switch player",
+  "已允许用 Blocklink 打开网页邀请": "Blocklink can now open room invitations",
+  "允许从网页打开邀请": "Enable invites from the web"
 }

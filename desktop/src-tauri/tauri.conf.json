@@ -55,6 +55,13 @@
       "endpoints": [
         "https://blocklink.jyang.dev/updates/latest.json"
       ]
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "blocklink"
+        ]
+      }
     }
   }
 }

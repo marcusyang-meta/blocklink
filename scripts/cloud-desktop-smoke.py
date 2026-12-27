@@ -77,6 +77,13 @@ with tempfile.TemporaryDirectory(prefix='blocklink-cloud-',ignore_cleanup_errors
    for name,relative in [('gameLogTail','game/logs/latest.log'),('launchLogTail','latest.log')]:
     logpath=root/'instances'/ident/relative
     if logpath.exists():report[name]=logpath.read_text(errors='replace')[-6000:]
+   if a.classic and 'error' in report:
+    crashes=(root/'instances'/ident/'game/crash-reports').glob('crash-*.txt')
+    crash=max(crashes,key=lambda x:x.stat().st_mtime,default=None)
+    details=crash.read_text(errors='replace')[:4000] if crash else report.get('launchLogTail','')
+    for line in details.splitlines()[:45]:
+     if re.search(r'Exception|Error|Caused by|org\.lwjgl|^\s+at |failed|GLX',line,re.I) and not re.search(r'token|session|password|secret|authorization|--username',line,re.I):
+      print('Classic diagnostic:',line[:300],flush=True)
    try:rpc('stop',{'id':ident,'force':True})
    except Exception:pass
   try:rpc('prepare-app-update')

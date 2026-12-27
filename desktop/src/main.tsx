@@ -1,3 +1,4 @@
+import {listen as listenRoom} from '@tauri-apps/api/event';
 import {DownloadSettings} from './DownloadSettings';
 import {Friends} from './Friends';
 import {Wardrobe} from './Wardrobe';
@@ -52,7 +53,18 @@ function App(){
  const [loaderVersions,setLoaderVersions]=useState<Json[]>([]),[loadingLoader,setLoadingLoader]=useState(false),[loaderError,setLoaderError]=useState('');
  useEffect(()=>{if(modal!=='create'||form.loader==='vanilla')return;let active=true;setLoadingLoader(true);setLoaderVersions([]);setLoaderError('');api('loaders',{minecraft:form.minecraft,loader:form.loader}).then(v=>{if(active)setLoaderVersions(v)}).catch(e=>{if(active)setLoaderError(String(e))}).finally(()=>{if(active)setLoadingLoader(false)});return()=>{active=false}},[modal,form.minecraft,form.loader]);
  const refresh=async()=>{try{const [data,network,lobby]=await Promise.all([api('status'),api('peer-status'),api('lobby-status')]);setState({...data,network,lobby})}catch(e){setError(String(e))}};
- useEffect(()=>{let live=true;void invoke<string|null>('startup_invite').then(link=>{if(live&&typeof link==='string'&&link.startsWith('https://')){setForm({name:'',invitation:link});setModal('join')}}).catch(()=>{});return()=>{live=false}},[]);
+ const [waitingRoom,showRoom]=useState('');
+ useEffect(()=>{
+  let live=true;let off:(()=>void)|undefined;
+  const receive=(value:string|null)=>{if(live&&typeof value==='string'&&value.startsWith('https://'))showRoom(value)};
+  void listenRoom<string>('blocklink-invitation',event=>receive(event.payload)).then(stop=>{if(live)off=stop;else stop()}).catch(()=>{});
+  void invoke<string|null>('startup_invite').then(receive).catch(()=>{});
+  return()=>{live=false;off?.()}
+ },[]);
+ useEffect(()=>{
+  if(!waitingRoom||busy||modal||!state)return;
+  setForm({name:'',invitation:waitingRoom});setModal('join');showRoom('')
+ },[waitingRoom,busy,modal,!!state]);
  useEffect(()=>{if(state){void invoke('confirm_update_startup').catch(()=>{});}},[!!state]);
  useEffect(()=>{void refresh();const t=setInterval(refresh,1500);api('versions').then(rows=>setVersions([...rows.filter((r:Json)=>r.type!=='snapshot'),...rows.filter((r:Json)=>r.type==='snapshot')])).catch(()=>{});return()=>clearInterval(t)},[]);
  useEffect(()=>{const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'){startAfterLogin.current=null;setModal('');setDevice(null)}};window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape)},[]);
@@ -192,7 +204,7 @@ function App(){
  {modal==='force'&&<><h2>{t("强制结束进程？")}</h2><p>{t("尚未保存的世界进度可能丢失。服务器正常退出应使用“停止服务器”。")}</p><div className="dialog-footer"><button className="button" onClick={()=>setModal('')}>{t("取消")}</button><button className="button danger" onClick={()=>submit('stop',{id:selected,force:true})}>{t("强制结束")}</button></div></>}
  {modal==='share'&&<LobbyRoom key={selected} enabled={current?.config?.peerEnabled} id={selected!} session={state?.lobby?.sessions?.find((s:Json)=>s.id===selected)} configured={!!state?.settings.lobbyUrl} onRefresh={refresh}/> }
  {modal==='friends'&&<Friends items={items} join={invitation=>{const bound=items.find(i=>i.config.peerInvitation===invitation);if(bound){setModal('');setSelected(bound.instance.instanceId);setPage('instances');setTab('play')}else{setForm({name:'',invitation});setModal('join')}}}/>}
- {modal==='join'&&<><h2>{t("加入朋友的房间")}</h2><p>{t("只加入信任的朋友的房间。加入时会下载房主分享的模组和设置。")}</p><button className="button" onClick={async()=>{try{const link=await invoke<string|null>('pick_invite');if(link)setForm({...form,invitation:link})}catch(e){setError(String(e))}}}>{t("打开邀请文件")}</button><form onSubmit={e=>{e.preventDefault();void submit('remote-join',form)}}><label>{t("游戏名称（可选）")}<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>{t("Blocklink 房间邀请")}<textarea autoFocus required placeholder={t("粘贴邀请码或房间链接")} value={form.invitation} onChange={e=>setForm({...form,invitation:e.target.value})}/></label><div className="dialog-footer"><button className="button primary" disabled={busy||!form.invitation.trim()}><Link size={16}/>{t("加入房间")}</button></div></form></>}
+ {modal==='join'&&<><h2>{t("加入朋友的房间")}</h2><p>{t("只加入信任的朋友的房间。加入时会下载房主分享的模组和设置。")}</p><button className="button" onClick={async()=>{try{const link=await invoke<string|null>('pick_invite');if(link)setForm({...form,invitation:link})}catch(e){setError(String(e))}}}>{t("打开邀请文件")}</button>{!state?.platform?.startsWith('osx')&&<button type="button" className="button" onClick={async()=>{try{await invoke('enable_invites');setNotice(t("已允许用 Blocklink 打开网页邀请"))}catch(e){setError(String(e))}}}>{t("允许从网页打开邀请")}</button>}<form onSubmit={e=>{e.preventDefault();void submit('remote-join',form)}}><label>{t("游戏名称（可选）")}<input value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>{t("Blocklink 房间邀请")}<textarea autoFocus required placeholder={t("粘贴邀请码或房间链接")} value={form.invitation} onChange={e=>setForm({...form,invitation:e.target.value})}/></label><div className="dialog-footer"><button className="button primary" disabled={busy||!form.invitation.trim()}><Link size={16}/>{t("加入房间")}</button></div></form></>}
  {error&&<div className="dialog-error" role="alert">{<ServiceMessage text={error}/>}</div>}
  </section></div>}
  </div>
