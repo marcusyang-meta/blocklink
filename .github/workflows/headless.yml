@@ -2,7 +2,7 @@ name: Headless managed host
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['crates/**', 'Cargo.*', '.github/workflows/headless.yml']
+    paths: ['scripts/crafty_import.py', 'crates/**', 'Cargo.*', '.github/workflows/headless.yml']
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,28 @@ jobs:
           docker logs blocklink-smoke
           docker rm -f blocklink-smoke
           test "$ready" = true
+      - name: Import an offline Crafty fixture into a fresh Docker instance
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          docker run -d --name blocklink-agent --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp --tmpfs /data:exec,uid=10001,gid=10001,size=3g blocklink-managed:ci
+          trap 'docker logs blocklink-agent --tail 10; docker rm -f blocklink-agent' EXIT
+          mkdir -p snapshot/world/region
+          printf 'level-name=world\nserver-port=25565\nonline-mode=true\n' > snapshot/server.properties
+          printf 'offline sample' > snapshot/world/level.dat
+          printf 'independent region' > snapshot/world/region/r.0.0.mca
+          sha256sum snapshot/server.properties snapshot/world/level.dat snapshot/world/region/* > original.sha256
+          args=(snapshot --minecraft 1.21.1 --loader vanilla)
+          digest=$(python3 scripts/crafty_import.py "${args[@]}" | jq -er .digest)
+          for i in {1..30}; do
+            if docker exec blocklink-agent blocklink-service --root /data --request status > /dev/null; then break; fi
+            sleep 1
+          done
+          python3 scripts/crafty_import.py "${args[@]}" --expect-digest "$digest" --apply > imported.json
+          id=$(jq -er .id imported.json)
+          docker exec blocklink-agent blocklink-service --root /data --request status | jq -e --arg id "$id" 'any(.instances[]; .instance.instanceId==$id and .running==false)'
+          docker exec blocklink-agent cat "/data/instances/$id/game/world/level.dat" | cmp - snapshot/world/level.dat
+          sha256sum -c original.sha256
       - name: Prepare checksummed service
         run: |
           mkdir headless

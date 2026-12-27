@@ -2,7 +2,7 @@
 
 ## 官网
 
-`public/` 与大厅一起部署：`/` 为中文首页，`/en/` 为英文首页，`/privacy` 和 `/en/privacy` 为对应隐私说明。页首语言切换保留章节锚点，不使用 Cookie 或本地存储；桌面启动器尚未因此变为双语。
+`public/` 与大厅一起部署：`/` 为中文首页，`/en/` 为英文首页，`/privacy` 和 `/en/privacy` 为对应隐私说明。页首语言切换保留章节锚点，不使用 Cookie 或本地存储；桌面启动器也支持中英文切换。
 
 修改文案时同步更新两种语言的 HTML。样式与语言切换脚本位于 `public/assets/`。发布新 Windows 构建时同步替换 `public/downloads/` 中的 EXE、完整 ZIP 与 SHA256SUMS.txt，并更新两种语言的下载大小和状态。保留 ZIP 中的第三方许可。
 
@@ -52,6 +52,10 @@ cargo test -p blocklink-service lobby::tests::cloudflare_room_mod_sync_tcp_and_r
 
 测试邀请不能供公网朋友使用。游戏转发只允许访问房主选定服务器的本机游戏端口；文件传输只允许读取已发布、允许客户端使用的 Mod。大厅不持有世界存档，也不能发送服务器控制台命令。
 
-## 已部署实例
-本次大厅：https://blocklink-lobby.junjie-f33.workers.dev/ 。TURN 已配置，原生强制中继测试通过。双方须使用包含就绪握手修复的同一新版启动器。测试模式可设 BLOCKLINK_TEST_LOBBY_URL 为公网根地址、BLOCKLINK_TEST_RELAY_ONLY=1；开房凭据从系统凭据库读取。
+## 更新现有网站
+
+在 GitHub 的 production 环境配置 CLOUDFLARE_ACCOUNT_ID 和仅用于该站点部署的 CLOUDFLARE_API_TOKEN。进入 Actions → Cloudflare lobby → Run workflow，选择 main 并勾选发布。默认只检查，不更新网站。发布前会检查现有房间和中继凭据，发布后读取官网健康状态及示例邀请页。若云端访问被站点规则拦截，请在浏览器核实实际版本。
+
+## 历史部署记录
+优先使用 https://blocklink.jyang.dev/ 。旧地址可能已停用：https://blocklink-lobby.junjie-f33.workers.dev/ 。TURN 已配置，原生强制中继测试通过。双方须使用包含就绪握手修复的同一新版启动器。测试模式可设 BLOCKLINK_TEST_LOBBY_URL 为公网根地址、BLOCKLINK_TEST_RELAY_ONLY=1；开房凭据从系统凭据库读取。
 

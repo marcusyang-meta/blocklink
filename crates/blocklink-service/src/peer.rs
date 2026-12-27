@@ -552,6 +552,90 @@ mod tests {
     fn public_relay_sync_and_game_without_direct_transport() -> Result<()> {
         exercise_network("test-relay-only")
     }
+    #[test]
+    #[ignore = "requires two independent runners and disposable data"]
+    fn two_host_acceptance() -> Result<()> {
+        let role = std::env::var("BLOCKLINK_TEST_ROLE")?;
+        let root = tempfile::tempdir()?;
+        let engine = Arc::new(Engine::new(root.path())?);
+        let peer = Peer::start(&engine, Some("test-relay-only"))?;
+        *engine.peer.lock().unwrap() = Some(peer.clone());
+        runtime().block_on(tokio_ready(&peer))?;
+        let report: game::Reporter = Arc::new(|_| {});
+        let path = std::path::PathBuf::from(std::env::var("BLOCKLINK_TEST_TICKET")?);
+        if role == "guest" {
+            let code = fs::read_to_string(path)?;
+            let data = parse(&code)?;
+            let joined = join(&engine, &json!({"invitation":code}), &report)?;
+            let id = field(&joined, "id")?;
+            engine.ws.verify_instance(id)?;
+            assert_eq!(mods::lock(&engine.ws, &engine.ws.instance(id)?)?.mods.len(), 1);
+            let port = peer.bridge(id, &code)?;
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
+            stream.set_read_timeout(Some(Duration::from_secs(25)))?;
+            stream.write_all(b"minecraft stream")?;
+            let mut frame = [0; 16];
+            stream.read_exact(&mut frame)?;
+            assert_eq!(&frame, b"minecraft stream");
+            assert_eq!(peer.status()["connections"][0]["route"], "relay");
+            stream.write_all(b"done")?;
+            std::thread::sleep(Duration::from_secs(3));
+            assert!(peer.manifest(&data).is_err());
+            peer.close();
+            println!("Verified mod sync, relay stream and revoked invitation across runners");
+            return Ok(());
+        }
+        assert_eq!(role, "host");
+        let host = engine;
+        let host_root = root;
+        let created=host.execute("create",&json!({"name":"P2P test","minecraft":"1.21.1","loader":"fabric","loaderVersion":"0.19.5","server":true,"install":false}),report.clone())?;
+        let id = field(&created, "id")?;
+        let i = host.ws.instance(id)?;
+        let jar = host_root.path().join("mod.jar");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&jar)?);
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())?;
+        zip.write_all(
+            br#"{"schemaVersion":1,"id":"peer_test","version":"1.0.0","environment":"*"}"#,
+        )?;
+        zip.finish()?;
+        mods::local(&host.ws, &i, &jar, true)?;
+        host.execute("publish", &json!({"id":id}), report.clone())?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        host.settings.lock().unwrap()["instances"][id]["port"] = json!(listener.local_addr()?.port());
+        // Mirror launch's immutable environment without starting a real game server.
+        let instance_dir = host.ws.instance_dir(id)?;
+        fs::copy(instance_dir.join("published.json"), instance_dir.join("running-lock.json"))?;
+        let child = Command::new("sleep").arg("540").spawn()?;
+        host.children.lock().unwrap().insert(id.into(), child);
+        let ticket = peer.invite(&host, id)?;
+        let tmp = path.with_extension("tmp");
+        fs::write(&tmp, field(&ticket, "invitation")?)?;
+        fs::rename(tmp, path)?;
+        drop(listener.accept()?); // The bridge probes availability first.
+        let (mut socket, _) = listener.accept()?;
+        socket.set_read_timeout(Some(Duration::from_secs(30)))?;
+        let mut frame = [0; 16];
+        socket.read_exact(&mut frame)?;
+        assert_eq!(&frame, b"minecraft stream");
+        socket.write_all(&frame)?;
+        let mut done = [0; 4];
+        socket.read_exact(&mut done)?;
+        assert_eq!(&done, b"done");
+        host.dispatch("peer-revoke", json!({"id":id}))?;
+        std::thread::sleep(Duration::from_secs(10));
+        if let Some(mut child) = host.children.lock().unwrap().remove(id) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        peer.close();
+        Ok(())
+    }
+
+    async fn tokio_ready(peer: &Peer) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(60), peer.endpoint.online()).await?;
+        Ok(())
+    }
+
     fn exercise_network(mode: &str) -> Result<()> {
         let host_root = tempfile::tempdir()?;
         let client_root = tempfile::tempdir()?;
