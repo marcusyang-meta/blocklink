@@ -44,6 +44,6 @@ Container `blocklink-agent` runs the agent and its child Java processes as UID/G
 
 Repair first builds and checks the new image, checks for active jobs/games, and retains the stopped old container with its restart policy disabled. Failed container startup can leave the agent stopped; inspect the retained container and data before manual recovery. Automatic rollback is not implemented. Native and Docker installations cannot automatically replace each other. Agent restarts do not automatically resume Minecraft instances.
 
-Crafty migration is separate: inventory the existing loader/version/mods and world paths, stop and back up the selected game server, copy into a separate Blocklink instance, validate on a non-conflicting port, then switch. Never point both processes at the same writable world, and do not remove Crafty or its volume before acceptance.
+See [Import a Crafty snapshot](CRAFTY-IMPORT.md) for the offline Docker import tool. Before cutover, inventory the existing loader/version/mods and world paths, stop and back up the selected game server, copy into a separate Blocklink instance, validate on a non-conflicting port, then switch. Never point both processes at the same writable world, and do not remove Crafty or its volume before acceptance.
 
 Local validation covers shell syntax, deployment mode selection, frontend build and translations. The added CI step builds the image and checks service RPC startup. Real Docker/Fedora/Crafty migration still needs acceptance on a reachable host.

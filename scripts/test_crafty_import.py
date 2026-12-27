@@ -84,6 +84,40 @@ class ImportTest(unittest.TestCase):
             ci.migrate(SimpleNamespace(port=25602), {})
         rpc.assert_called_once_with("status")
 
+    @patch.object(ci.socket, "socket")
+    @patch.object(ci, "transfer")
+    @patch.object(ci, "docker")
+    @patch.object(ci, "rpc")
+    def test_mod_registration(self, rpc, docker, transfer, sock):
+        stage = "/data/crafty.1234567890"
+        ident = "9c592e63-f61e-4baa-baf1-464a61e64f68"
+        docker.side_effect = lambda *a, **kw: {"id": b"10001", "mktemp": stage.encode()}.get(a[0], b"")
+        rpc.side_effect = [{"instances": []}, {"id": ident}, {}, {}]
+        args = SimpleNamespace(port=25602, minecraft="1.21.1", loader="fabric",
+                               name="Copy", memory=2048, loader_version="0.16.10")
+        (self.root / "mods").mkdir()
+        (self.root / "mods/demo.jar").write_bytes(b"mock jar")
+        entries = self.scan("fabric")[1]
+        self.assertEqual(ci.migrate(args, entries), ident)
+        transfer.assert_called_once_with(stage, entries)
+        self.assertEqual([c.args[0] for c in rpc.call_args_list],
+                         ["status", "create", "mod-local", "install"])
+        rpc.assert_any_call("mod-local", id=ident, path=stage + "/mods/demo.jar")
+        docker.assert_called_with("rm", "-rf", "--", stage)
+
+    @patch.object(ci.socket, "socket")
+    @patch.object(ci, "transfer", side_effect=ValueError("checksum mismatch"))
+    @patch.object(ci, "docker")
+    @patch.object(ci, "rpc")
+    def test_transfer_failure_precedes_creation(self, rpc, docker, transfer, sock):
+        stage = "/data/crafty.1234567890"
+        docker.side_effect = [b"10001", stage.encode(), b""]
+        rpc.return_value = {"instances": []}
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            ci.migrate(SimpleNamespace(port=25602), self.scan()[1])
+        rpc.assert_called_once_with("status")
+        docker.assert_called_with("rm", "-rf", "--", stage)
+
 
 if __name__ == "__main__":
     unittest.main()
