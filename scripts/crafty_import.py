@@ -178,6 +178,7 @@ def main():
     parser.add_argument("--name", default="Crafty import")
     parser.add_argument("--memory", type=int, default=4096)
     parser.add_argument("--port", type=int, default=25602)
+    parser.add_argument("--expect-digest")
     parser.add_argument("--apply", action="store_true", help="Use only with a trusted offline copy")
     args = parser.parse_args()
     require(1024 <= args.port <= 65535, "Invalid port")
@@ -186,6 +187,11 @@ def main():
     report = dict(world=world, files=len(entries), bytes=sum(v[1] for v in entries.values()),
                   mods=sum(k.startswith("mods/") for k in entries), skipped=skipped,
                   port=args.port, dryRun=not args.apply)
+    summary = [args.minecraft, args.loader, args.loader_version, args.name, args.port, args.memory,
+               sorted((name, size, sha) for name, (_, size, sha) in entries.items())]
+    report["digest"] = hashlib.sha256(json.dumps(summary).encode()).hexdigest()
+    if args.expect_digest:
+        require(args.expect_digest == report["digest"], "Snapshot changed; preview it again")
     if args.apply:
         report["id"] = migrate(args, entries)
     print(json.dumps(report, ensure_ascii=False))

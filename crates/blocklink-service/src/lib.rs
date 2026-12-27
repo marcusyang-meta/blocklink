@@ -26,6 +26,7 @@ mod storage;
 mod finder;
 mod wardrobe;
 mod curse;
+mod download_options;
 mod gallery;
 mod servers;
 mod launch_options;
@@ -305,6 +306,7 @@ impl Engine {
         Ok(())
     }
     fn execute(self: &Arc<Self>, action: &str, p: &Value, report: game::Reporter) -> Result<Value> {
+        if action=="crafty-preview"||action=="crafty-copy"{return provision::migrate(self,p,action=="crafty-copy",report)}
         if action == "managed-deploy" { return provision::deploy(self, p, report); }
         if ["instance-delete", "instance-restore"].contains(&action) {
             return trash::execute(self, action, p);
@@ -819,7 +821,7 @@ impl Engine {
             "managed-probe" => provision::probe(&p),
             "managed-register" => managed::register(self,&p),
             "managed-status" | "managed-command" | "managed-revoke" => managed::owner_request(self,action,&p),
-            "managed-deploy" => Ok(self.job(action.into(),p)),
+            "crafty-preview" | "crafty-copy" | "managed-deploy" => Ok(self.job(action.into(),p)),
             "content-conflicts" => content::conflicts(self,field(&p,"id")?),
             "shader-state" => {let i=self.ws.instance(field(&p,"id")?)?;shaders::state(&self.ws,&i)},
             "preflight" => {let i=self.ws.instance(field(&p,"id")?)?;preflight::inspect(&self.ws,&i,None)},
@@ -838,6 +840,7 @@ impl Engine {
             "lobby-status" => Ok(lobby::status(self)),
             "lobby-configure" => lobby::configure(self, &p),
             "lobby-close" => lobby::close(self, field(&p, "id")?),
+            "friend-code"|"friend-add"|"friend-remove"|"friend-list"|"friend-dismiss"|"friend-check"|"friend-invite"=>peer::contacts::action(self,action,&p),
             "peer-invite" => {
                 let _gate = self.gate.lock().unwrap();
                 peer::invitation(self, &p)
@@ -910,6 +913,7 @@ impl Engine {
             "trash-list" => trash::list(self),
             "server-status" => servers::status(field(&p,"address")?),
             "find-games" => finder::find(&p),
+            "download-options" => download_options::setup(self,&p,true),
             "recommended-memory" => Ok(json!(finder::memory())),
             "disk-usage" => storage::usage(self),
             "gallery-list" => gallery::list(self,&p),
@@ -982,13 +986,15 @@ impl Engine {
 }
 pub fn serve(root: PathBuf) -> Result<()> {
     let engine = Arc::new(Engine::new(&root)?);
+    let downloads=engine.settings.lock().unwrap()["downloadOptions"].clone();
+    if !downloads.is_null(){let _=download_options::setup(&engine,&downloads,false);}
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| anyhow::anyhow!("{e}"))?;
     let port = server.server_addr().to_ip().context("服务地址错误")?.port();
     let token = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
     let peer_enabled = engine.settings.lock().unwrap()["instances"]
         .as_object()
         .is_some_and(|items| items.values().any(|c| c["peerEnabled"] == true));
-    if peer_enabled {
+    if peer_enabled || peer::contacts::active(&engine) {
         if let Err(e) = peer::ensure(&engine) {
             engine.jobs.lock().unwrap().push(json!({"id":"peer-start","action":"联机网络","status":"error","message":format!("{e:#}")}));
         }

@@ -1,6 +1,9 @@
 """Cloud desktop and optional Minecraft rendering checks; never signs in or hosts a world."""
 import argparse,json,os,pathlib,re,subprocess,tempfile,time,urllib.request,shutil
-p=argparse.ArgumentParser();p.add_argument('binary',type=pathlib.Path);p.add_argument('--game',action='store_true');p.add_argument('--join',action='store_true');p.add_argument('--report',type=pathlib.Path,required=True);a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('binary',type=pathlib.Path);p.add_argument('--game',action='store_true');p.add_argument('--join',action='store_true');p.add_argument('--report',type=pathlib.Path,required=True);p.add_argument('--classic',choices=['1.8.9','1.12.2']);a=p.parse_args()
+if a.classic and a.join:p.error('Classic check must run offline')
+version=a.classic or '1.21.1'
+loader='vanilla' if a.classic else 'fabric'
 report={'desktop':'not run','minecraft':'not run','platform':os.sys.platform}
 with tempfile.TemporaryDirectory(prefix='blocklink-cloud-',ignore_cleanup_errors=True) as temp:
  root=pathlib.Path(temp)/'data';root.mkdir();health=pathlib.Path(temp)/'ready'
@@ -28,23 +31,25 @@ with tempfile.TemporaryDirectory(prefix='blocklink-cloud-',ignore_cleanup_errors
   else:raise TimeoutError('Frontend did not confirm readiness')
   assert rpc('status')['serviceProtocol']==1;report['desktop']='passed: rendered frontend and authenticated service'
   print(report['desktop'],flush=True)
-  if a.game or a.join:
+  if a.game or a.join or a.classic:
    if a.join:
     ident=job('remote-join',{'name':'Cross-network acceptance','invitation':os.environ['BLOCKLINK_TEST_INVITATION']})['id']
     report['multiplayer']='joined lobby and synchronized published environment'
    else:
-    ident=job('create',{'name':'Cloud rendering check','minecraft':'1.21.1','loader':'fabric','memory':2048,'install':True})['id']
-   report['minecraft']='installed: Minecraft 1.21.1 and Fabric'
+    ident=job('create',{'name':'Cloud rendering check','minecraft':version,'loader':loader,'memory':2048,'install':True})['id']
+   report['minecraft']=f'installed: Minecraft {version} and {loader}'
    job('offline-profile',{'name':'CloudCheck'});result=job('launch',{'id':ident});assert result.get('pid'),result;game_pid=result['pid']
    log=root/'instances'/ident/'game/logs/latest.log'
    for _ in range(120):
     text=log.read_text(errors='replace') if log.exists() else ''
-    if re.search(r'Created:.*textures/atlas',text) and 'Backend library: LWJGL' in text:break
+    if a.classic:
+     if 'LWJGL Version:' in text and re.search(r'Created:.*(?:textures-atlas|textures/atlas|atlas)',text):break
+    elif re.search(r'Created:.*textures/atlas',text) and 'Backend library: LWJGL' in text:break
     state=next(i for i in rpc('status')['instances'] if i['instance']['instanceId']==ident)
     if not state['running']:raise RuntimeError('Minecraft exited before rendering: '+text[-1500:])
     time.sleep(1)
    else:raise TimeoutError('Minecraft rendering marker missing')
-   report['minecraft']='passed: managed Java, Fabric installation and texture atlas rendering';print(report['minecraft'],flush=True)
+   report['minecraft']=f'passed: managed Java, Minecraft {version} {loader} installation and texture atlas rendering';print(report['minecraft'],flush=True)
    if a.join:
     # Authoritative world-entry and disconnect assertions run on the remote host.
     time.sleep(90)

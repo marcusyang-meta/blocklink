@@ -78,8 +78,20 @@ pub fn download(url: &str, dest: &Path, checksum: Option<(&str, &str)>) -> Resul
         }
     }
     fs::create_dir_all(dest.parent().context("无效下载路径")?)?;
+    let prefs=crate::download_options::current();
+    let client=match prefs.as_ref(){Some(c)=>c.http.clone(),None=>client()?};
+    if prefs.is_some_and(|c|c.mirror){
+        if let Some(mirror)=crate::download_options::alternate(url,checksum){
+            if fetch_checked(&client,&mirror,dest,checksum,true).is_ok(){return Ok(())}
+            crate::transfers::check()?;
+        }
+    }
+    fetch_checked(&client,url,dest,checksum,false)
+}
+fn fetch_checked(http:&Client,url:&str,dest:&Path,checksum:Option<(&str,&str)>,mirror:bool)->Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(dest.parent().unwrap())?;
-    let mut response = client()?.get(url).send()?.error_for_status()?;
+    let req=http.get(url);
+    let mut response=if mirror{req.timeout(Duration::from_secs(20))}else{req}.send()?.error_for_status()?;
     let total=response.content_length();
     let count = crate::transfers::copy(&mut response, &mut temp,total,&dest.file_name().unwrap_or_default().to_string_lossy())?;
     if count > 2_147_483_648 {

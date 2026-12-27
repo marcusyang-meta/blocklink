@@ -69,6 +69,17 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run -a dbus-run-session -- python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --game --report cloud-checks/Linux.json
+      - name: Render classic vanilla clients on the Linux desktop
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        timeout-minutes: 25
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          result=0
+          for version in 1.8.9 1.12.2; do
+            xvfb-run -a dbus-run-session -- python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --classic "$version" --report "cloud-checks/classic-$version.json" || result=1
+          done
+          exit "$result"
       - name: Cloud desktop rendering (Windows)
         if: runner.os == 'Windows'
         continue-on-error: true

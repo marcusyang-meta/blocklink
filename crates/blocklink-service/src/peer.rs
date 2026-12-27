@@ -1,5 +1,6 @@
 //! Authenticated application streams over Iroh. Only game and published Mods are exposed.
 use super::*;
+pub(super) mod contacts;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use iroh::{
     endpoint::{presets, Connection, RecvStream, SendStream},
@@ -33,6 +34,7 @@ fn err(e: impl std::fmt::Display) -> anyhow::Error {
 pub(super) struct Peer {
     endpoint: Endpoint,
     bridges: Mutex<HashMap<String, (u16, JoinHandle<()>)>>,
+    inbox:Mutex<HashMap<String,(std::time::Instant,String)>>,
     connections: Mutex<HashMap<String, (String, Connection)>>,
 }
 impl Peer {
@@ -80,6 +82,7 @@ impl Peer {
         let peer = Arc::new(Self {
             endpoint: endpoint.clone(),
             bridges: Mutex::new(HashMap::new()),
+            inbox:Mutex::new(HashMap::new()),
             connections: Mutex::new(HashMap::new()),
         });
         let weak = Arc::downgrade(engine);
@@ -121,7 +124,7 @@ impl Peer {
             let paths=c.paths();let selected=paths.iter().find(|p|p.is_selected());
             json!({"id":id,"route":selected.as_ref().map(|p|if p.is_ip(){"direct"}else{"relay"}).unwrap_or("connecting"),"latencyMs":selected.map(|p|p.rtt().as_millis())})
         }).collect::<Vec<_>>();
-        json!({"enabled":true,"endpointId":self.endpoint.id().to_string(),"connections":connections,"bridges":self.bridges.lock().unwrap().iter().map(|(id,(port,_))| json!({"id":id,"address":format!("127.0.0.1:{port}")})).collect::<Vec<_>>()})
+        json!({"invites":self.inbox.lock().unwrap().values().filter(|(t,_)|t.elapsed().as_secs()<900).count(),"enabled":true,"endpointId":self.endpoint.id().to_string(),"connections":connections,"bridges":self.bridges.lock().unwrap().iter().map(|(id,(port,_))| json!({"id":id,"address":format!("127.0.0.1:{port}")})).collect::<Vec<_>>()})
     }
     pub fn close(&self) {
         for (_, (_, task)) in self.bridges.lock().unwrap().drain() {
@@ -318,6 +321,7 @@ async fn serve_stream(
 ) -> Result<()> {
     let p = tokio::time::timeout(Duration::from_secs(10), read_frame(&mut recv)).await??;
     let engine = weak.upgrade().context("后台已关闭")?;
+    if p["kind"]=="friend"{return contacts::handle(&engine,&conn,&p,&mut send).await}
     if !authorized(&engine, &p) {
         write_frame(
             &mut send,
@@ -591,6 +595,19 @@ mod tests {
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&d)?)
         );
         let result = join(&client, &json!({"invitation":code}), &report)?;
+        let fid=hp.endpoint.id().to_string();
+        let other=cp.endpoint.id().to_string();
+        let host_code=contacts::encode(&hp.endpoint.addr())?;
+        let client_code=contacts::encode(&cp.endpoint.addr())?;
+        contacts::action(&client,"friend-add",&json!({"code":host_code,"name":"Host"}))?;
+        assert!(contacts::action(&client,"friend-check",&json!({"friend":fid})).is_err());
+        contacts::action(&host,"friend-add",&json!({"code":client_code,"name":"Client"}))?;
+        let result_check=contacts::action(&client,"friend-check",&json!({"friend":fid}))?;
+        assert_eq!(result_check["online"],true);
+        runtime().block_on(hp.request(&json!({"address":cp.endpoint.addr()}),"friend",Some(&code)))?;
+        assert_eq!(contacts::action(&client,"friend-list",&json!({}))?[0]["invite"],code);
+        contacts::action(&host,"friend-remove",&json!({"friend":other}))?;
+        assert!(contacts::action(&client,"friend-check",&json!({"friend":fid})).is_err());
         let ci = client.ws.instance(field(&result, "id")?)?;
         client.ws.verify_instance(&ci.instance_id)?;
         assert_eq!(mods::lock(&client.ws, &ci)?.mods.len(), 1);
