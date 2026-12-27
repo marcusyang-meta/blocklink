@@ -1,3 +1,5 @@
+import {DownloadSettings} from '../src/DownloadSettings';
+import {Packs} from '../src/Packs';
 import {Friends} from '../src/Friends';
 import {BringServer} from '../src/BringServer';
 import {Wardrobe} from '../src/Wardrobe';
@@ -27,6 +29,9 @@ mock.__TAURI_INTERNALS__={invoke:async (_:string,req:any)=>{
  if(req.action==='installed-mod-categories')return {entries:{}};
  if(req.action==='mod-labels')return {};
  if(req.action==='server-status')return {online:2,max:12,name:'1.21.1',ms:37,motd:'Test server'};
+ if(req.action==='pack-search')return {hits:[],total_hits:0};
+ if(req.action==='versions'||req.action==='pack-categories')return [];
+ if(req.action==='pack-versions')return ['new','chosen'].map(id=>({project_id:'demo',name:id,id,game_versions:['1.21.1'],loaders:['fabric'],version_type:'release',files:[{filename:'pack.mrpack'}]}));
  if(req.action==='friend-list')return [{id:'f',name:'Alex',invite:'room'}];
  if(req.action==='friend-check')return {online:true};
  if(req.action==='crafty-preview'||req.action==='crafty-copy')return {jobId:req.action};
@@ -46,7 +51,7 @@ function Preferences(){
  return <><LaunchOptions value={value} onChange={change} server={false}/><output>{JSON.stringify(value)}</output></>
 }
 function Auto(){const [value,set]=React.useState({});return <><Care value={value} update={set} server/><output>{JSON.stringify(value)}</output></>}
-mock.render=(jobs:any[]=[])=>root.render(mode==='friends'?<Friends items={[{...item,config:{server:true},running:true,published:true}]} join={v=>{mock.review=v}}/>:mode==='bring'?<BringServer hostId="a" connection={{fingerprint:'mock',password:'fixture'}} confirmed clear={()=>{}}/>:mode==='skin'?<Wardrobe player="alex"/>:mode==='copy'?<Worlds item={item} items={[item,{...item,instance:{...item.instance,instanceId:'b',name:'Forest'}}]} jobs={jobs} account={null} onPlay={()=>{}} onOpen={()=>{}} onError={e=>{throw Error(e)}}/>:mode==='invite'?<LobbyRoom id="a" configured={false} onRefresh={()=>{}}/>:mode==='care'?<Auto/>:mode==='mods'?<InstalledMods item={{...item,mods:[{modId:'iris',sha512:'sample',version:'1.0'}]}} busy={false} onRemove={()=>{}} onVersion={()=>{}} jobs={jobs}/>:mode==='favorites'?<Favorites disabled={false} join={v=>{mock.joined=v}}/>:mode==='discover'?<Discover item={item} jobs={jobs} refresh={async()=>{}} browse={()=>{}}/>:mode==='options'?<Preferences/>:mode==='worlds'
+mock.render=(jobs:any[]=[])=>root.render(mode==='network'?<DownloadSettings refresh={async()=>{}}/>:mode==='share'?<Packs jobs={jobs} onRefresh={()=>{}} onOpen={()=>{}}/>:mode==='friends'?<Friends items={[{...item,config:{server:true},running:true,published:true}]} join={v=>{mock.review=v}}/>:mode==='bring'?<BringServer hostId="a" connection={{fingerprint:'mock',password:'fixture'}} confirmed clear={()=>{}}/>:mode==='skin'?<Wardrobe player="alex"/>:mode==='copy'?<Worlds item={item} items={[item,{...item,instance:{...item.instance,instanceId:'b',name:'Forest'}}]} jobs={jobs} account={null} onPlay={()=>{}} onOpen={()=>{}} onError={e=>{throw Error(e)}}/>:mode==='invite'?<LobbyRoom id="a" configured={false} onRefresh={()=>{}}/>:mode==='care'?<Auto/>:mode==='mods'?<InstalledMods item={{...item,mods:[{modId:'iris',sha512:'sample',version:'1.0'}]}} busy={false} onRemove={()=>{}} onVersion={()=>{}} jobs={jobs}/>:mode==='favorites'?<Favorites disabled={false} join={v=>{mock.joined=v}}/>:mode==='discover'?<Discover item={item} jobs={jobs} refresh={async()=>{}} browse={()=>{}}/>:mode==='options'?<Preferences/>:mode==='worlds'
  ? <WorldBackups item={item} jobs={jobs}/>
  : <TrashPanel item={mode==='restore'?undefined:item} jobs={jobs} onComplete={result=>{mock.outcome=result}}/>);
 mock.render();

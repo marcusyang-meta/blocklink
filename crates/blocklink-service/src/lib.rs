@@ -26,6 +26,7 @@ mod storage;
 mod finder;
 mod wardrobe;
 mod curse;
+mod download_options;
 mod gallery;
 mod servers;
 mod launch_options;
@@ -912,6 +913,7 @@ impl Engine {
             "trash-list" => trash::list(self),
             "server-status" => servers::status(field(&p,"address")?),
             "find-games" => finder::find(&p),
+            "download-options" => download_options::setup(self,&p,true),
             "recommended-memory" => Ok(json!(finder::memory())),
             "disk-usage" => storage::usage(self),
             "gallery-list" => gallery::list(self,&p),
@@ -984,6 +986,8 @@ impl Engine {
 }
 pub fn serve(root: PathBuf) -> Result<()> {
     let engine = Arc::new(Engine::new(&root)?);
+    let downloads=engine.settings.lock().unwrap()["downloadOptions"].clone();
+    if !downloads.is_null(){let _=download_options::setup(&engine,&downloads,false);}
     let server = tiny_http::Server::http("127.0.0.1:0").map_err(|e| anyhow::anyhow!("{e}"))?;
     let port = server.server_addr().to_ip().context("服务地址错误")?.port();
     let token = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());

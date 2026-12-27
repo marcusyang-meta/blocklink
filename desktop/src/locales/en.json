@@ -902,5 +902,21 @@
   "对方的好友码": "Their friend code",
   "保存好友": "Save friend",
   "邀请好友加入": "Invite friends to",
-  "发布并启动自己的服务器后，即可邀请好友。": "Publish and start a server to invite friends."
+  "发布并启动自己的服务器后，即可邀请好友。": "Publish and start a server to invite friends.",
+  "搜索整合包，或粘贴分享码": "Search packs or paste a share code",
+  "分享码不完整，请重新复制。": "Copy the full code and try again.",
+  "朋友分享的整合包": "Shared pack",
+  "找不到分享的版本，请让朋友检查分享码。": "Could not find that version. Check the share code with your friend.",
+  "复制此版本分享码": "Copy version share code",
+  "已复制，朋友可粘贴到整合包搜索框。": "Copied. Friends can paste it in pack search.",
+  "请手动复制分享码。": "Select and copy the code.",
+  "下载设置已保存": "Download settings saved",
+  "下载偏好": "Download preferences",
+  "下载速度上限": "Download speed limit",
+  "不限速": "Unlimited",
+  "优先使用国内镜像下载游戏资源": "Prefer the China mirror for game assets",
+  "仅向 BMCLAPI 请求有校验信息的游戏资源，失败时自动改用官方来源。": "Only verified game assets use BMCLAPI. Failed downloads retry from the official source.",
+  "本机下载代理（可留空）": "Local download proxy (optional)",
+  "代理仅用于部分游戏下载，不会改变登录或联机设置。": "Applies to supported game downloads. Sign-in and multiplayer settings stay unchanged.",
+  "保存下载设置": "Save download settings"
 }

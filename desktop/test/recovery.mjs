@@ -17,6 +17,18 @@ try{
   return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
  };
  const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('network');
+ await page.locator('summary').click();
+ await page.getByRole('checkbox').check();
+ await button('保存下载设置').click();
+ assert.deepEqual(await called('download-options'),{speed:0,proxy:'',mirror:true});
+ await open('share');
+ await page.getByLabel('搜索整合包',{exact:true}).fill('BL1-demo-chosen');
+ await button('搜索').click();
+ await page.getByRole('heading',{name:'chosen',exact:true}).waitFor();
+ await button('复制此版本分享码').click();
+ await page.getByText('BL1-demo-chosen',{exact:true}).waitFor();
+ assert.ok(!(await page.evaluate(()=>window.calls.some(x=>x.action==='pack-install'))));
  await open('friends');
  await button('邀请一起玩').click();
  assert.deepEqual(await called('friend-invite'),{id:'a',friend:'f'});
