@@ -76,6 +76,60 @@ fn dir(e:&Engine,i:&Instance,p:&Value)->Result<PathBuf>{
     ensure!(dest.is_dir(),"内容目录不可用");
     Ok(dest)
 }
+fn pack_name(s:&str)->bool{
+    let Some(stem)=s.strip_suffix(".zip") else{return false};
+    !stem.is_empty()&&blocklink_model::validate_filename(&format!("{stem}.jar")).is_ok()
+}
+fn pack_paths(dest:&Path,name:&str,restore:bool)->Result<(PathBuf,PathBuf)>{
+    ensure!(pack_name(name),"请选择有效的内容文件");
+    let active=dest.join(name);
+    let disabled=dest.join(format!("{name}.blocklink-off"));
+    let pair=if restore{(disabled,active)}else{(active,disabled)};
+    worlds::safe_tree(&pair.0)?;
+    ensure!(pair.0.is_file()&&matches!(fs::symlink_metadata(&pair.1),Err(e) if e.kind()==std::io::ErrorKind::NotFound),"目标文件已存在，请先检查内容目录");
+    Ok(pair)
+}
+pub(super) fn list(e:&Engine,p:&Value)->Result<Value>{
+    let i=e.ws.instance(field(p,"id")?)?;
+    ensure!(kind(p)?.0!="shader","请在我的光影中管理");
+    let mut entries=Vec::new();
+    for f in fs::read_dir(dir(e,&i,p)?)?.flatten(){
+        if !f.file_type()?.is_file()||worlds::safe_tree(&f.path()).is_err(){continue}
+        let Ok(file)=f.file_name().into_string() else{continue};
+        let base=file.strip_suffix(".blocklink-off");
+        let name=base.unwrap_or(&file);
+        if pack_name(name){entries.push(json!({"file":name,"disabled":base.is_some()}))}
+    }
+    entries.sort_by_key(|v|v["file"].as_str().unwrap_or_default().to_lowercase());
+    Ok(json!({"packs":entries}))
+}
+pub(super) fn toggle(e:&Engine,i:&Instance,p:&Value,report:game::Reporter)->Result<Value>{
+    e.idle(&i.instance_id)?;
+    let k=kind(p)?.0;
+    ensure!(k!="shader","请在我的光影中管理");
+    let dest=dir(e,i,p)?;
+    let file=field(p,"file")?;
+    let restore=p["restore"].as_bool().context("请选择停用或恢复")?;
+    let (from,to)=pack_paths(&dest,file,restore)?;
+    if restore{verify_zip(&from,k)?}
+    if k=="datapack"{worlds::backup_all(e,&i.instance_id,"调整数据包前",&report)?;}
+    fs::hard_link(&from,&to)?;
+    fs::remove_file(&from)?;
+    Ok(json!({"file":file,"disabled":!restore}))
+}
+#[test]
+fn toggle_rejects_escapes_and_preserves_existing_files()->Result<()>{
+    let tmp=tempfile::tempdir()?;
+    let d=tmp.path();
+    fs::write(d.join("flora.zip"),"one")?;
+    assert!(pack_paths(d,"../flora.zip",false).is_err());
+    let (from,to)=pack_paths(d,"flora.zip",false)?;
+    fs::rename(&from,&to)?;
+    assert_eq!(pack_paths(d,"flora.zip",true)?.1,from);
+    fs::write(&from,"two")?;
+    assert!(pack_paths(d,"flora.zip",true).is_err());
+    Ok(())
+}
 pub(super) fn install(e:&Engine,i:&Instance,p:&Value,report:game::Reporter)->Result<Value>{
     let id=&i.instance_id;
     e.idle(id)?;
@@ -99,6 +153,7 @@ pub(super) fn install(e:&Engine,i:&Instance,p:&Value,report:game::Reporter)->Res
     blocklink_model::validate_hash(hash)?;
     let name=format!("Blocklink-{project}.zip");
     let target=dest.join(&name);
+    ensure!(!dest.join(format!("{name}.blocklink-off")).try_exists()?,"此内容已停用，请在已下载列表中恢复");
     if let Ok(m)=fs::symlink_metadata(&target) {
         ensure!(m.file_type().is_file()&&hash_file(&target,"sha512")?==hash,"已有其他版本，请先移出旧文件");
     }else{

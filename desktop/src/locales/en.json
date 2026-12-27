@@ -809,5 +809,11 @@
   "没有找到游戏，请手动选择文件夹。": "No games found. Choose a folder manually.",
   "版本待确认": "Check version",
   "没能完全识别，请核对下方的游戏版本和模组支持。": "Check the game version and mod loader below. We couldn't identify both.",
-  "添加其他账户": "Add another account"
+  "添加其他账户": "Add another account",
+  "显示快照和预览版": "Show snapshots and previews",
+  "经典版本仅支持原版": "Classic versions are vanilla only",
+  "已下载": "Downloaded",
+  "恢复使用": "Restore",
+  "暂时停用": "Disable",
+  "已调整": "Updated"
 }

@@ -45,6 +45,10 @@ pub fn runtime_arch<'a>(meta: &Value, platform: &str, host_arch: &'a str, server
     }
     host_arch
 }
+fn classic(id:&str)->bool{matches!(id,"1.12.2"|"1.8.9")}
+fn preview(v:&Value)->bool{
+    v["type"]=="snapshot"&&v["id"].as_str().is_some_and(|s|s.starts_with("26.")&&blocklink_model::validate_version(s,true).is_ok())
+}
 pub fn versions() -> Result<Value> {
     let all = json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")?;
     Ok(Value::Array(
@@ -52,7 +56,7 @@ pub fn versions() -> Result<Value> {
             .as_array()
             .context("版本列表无效")?
             .iter()
-            .filter(|v| v["type"] == "release" && v["id"].as_str().is_some_and(supported_release))
+            .filter(|v| (v["type"] == "release" && v["id"].as_str().is_some_and(|s|supported_release(s)||classic(s)))||preview(v))
             .cloned()
             .collect(),
     ))
@@ -264,18 +268,21 @@ pub fn install(
 ) -> Result<Value> {
     let root = process_path(root);
     let root = root.as_path();
-    // Imported instances may pin a modern official snapshot absent from the release picker.
+    if classic(&instance.minecraft)&&(server||!matches!(instance.loader,Loader::Vanilla)){
+        bail!("这个经典版本目前仅支持原版客户端")
+    }
     let manifest = json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json")?;
     let entry = manifest["versions"]
         .as_array()
         .unwrap()
         .iter()
         .find(|v| v["id"] == instance.minecraft && (
-            (v["type"] == "release" && supported_release(&instance.minecraft)) ||
+            (v["type"] == "release" && (supported_release(&instance.minecraft)||classic(&instance.minecraft))) ||
             (v["type"] == "snapshot" && instance.minecraft.starts_with("26."))))
         .cloned()
-        .context("此版本不在支持的官方版本列表中（1.13+ 正式版或 26.x 快照）")?;
+        .context("请选择列表中的正式版、经典版或快照")?;
     let meta = json(field(&entry, "url")?)?;
+    if classic(&instance.minecraft){classic_config(&meta,&instance.minecraft)?;}
     let major = meta["javaVersion"]["majorVersion"].as_u64().unwrap_or(8);
     let architecture = runtime_arch(&meta, os(), arch(), server);
     let java = java(root, major, manual, &report, architecture)?;
@@ -561,6 +568,28 @@ fn expand(list: &Value, vars: &HashMap<String, String>) -> Result<Vec<String>> {
     }
     Ok(out)
 }
+fn classic_config(meta:&Value,id:&str)->Result<()>{
+    let expected=if id=="1.8.9"{"client-1.7.xml"}else{"client-1.12.xml"};
+    let config=&meta["logging"]["client"];
+    if config["file"]["id"]!=expected||config["argument"]!="-Dlog4j.configurationFile=${path}"||meta["minecraftArguments"].as_str().unwrap_or("").is_empty(){
+        bail!("经典版缺少官方启动配置，请重新安装游戏")
+    }
+    Ok(())
+}
+fn classic_arguments(meta:&Value,vars:&HashMap<String,String>)->Result<Vec<String>>{
+    let parts=field(meta,"minecraftArguments")?.split_ascii_whitespace().collect::<Vec<_>>();
+    expand(&json!(parts),vars)
+}
+#[test]
+fn classic_launch_keeps_spaces_and_requires_logging(){
+    let mut m=json!({"minecraftArguments":"--gameDir ${game_directory} --username ${auth_player_name}"});
+    let vars=HashMap::from([("game_directory".to_owned(),"my world".to_owned()),("auth_player_name".to_owned(),"Alex".to_owned())]);
+    assert_eq!(classic_arguments(&m,&vars).unwrap(),vec!["--gameDir","my world","--username","Alex"]);
+    assert!(classic_config(&m,"1.8.9").is_err());
+    m["logging"]=json!({"client":{"file":{"id":"client-1.7.xml"},"argument":"-Dlog4j.configurationFile=${path}"}});
+    assert!(classic_config(&m,"1.8.9").is_ok());
+    assert!(classic_config(&m,"1.12.2").is_err());
+}
 pub fn launch_args(
     root: &Path,
     i: &Instance,
@@ -636,7 +665,7 @@ pub fn launch_args(
             }
             .into(),
         ),
-        ("version_type", "release".into()),
+        ("version_type", meta["type"].as_str().unwrap_or("release").into()),
         ("user_properties", "{}".into()),
         ("auth_xuid", account["xuid"].as_str().unwrap_or("").into()),
         (
@@ -646,7 +675,14 @@ pub fn launch_args(
     ];
     let vars = pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
     let mut args = vec![format!("-Xmx{}M", i.runtime.memory_mi_b)];
-    args.extend(expand(&meta["arguments"]["jvm"], &vars)?);
+    if classic(&i.minecraft){
+        classic_config(meta,&i.minecraft)?;
+        let cfg=&meta["logging"]["client"]["file"];
+        let path=safe_join(&root.join("runtime/logging"),field(cfg,"id")?)?;
+        if hash_file(&path,"sha1")?!=field(cfg,"sha1")?{bail!("启动配置已损坏，请修复游戏")}
+        if os()=="osx"{args.push("-XstartOnFirstThread".into())}
+        args.extend(expand(&json!(["-Djava.library.path=${natives_directory}","-cp","${classpath}"]), &vars)?);
+    }else{args.extend(expand(&meta["arguments"]["jvm"], &vars)?);}
     args.extend(expand(&extra["arguments"]["jvm"], &vars)?);
     if let Some(a) = meta["logging"]["client"]["argument"].as_str() {
         args.push(
@@ -666,7 +702,8 @@ pub fn launch_args(
             .unwrap_or(field(meta, "mainClass")?)
             .into(),
     );
-    args.extend(expand(&meta["arguments"]["game"], &vars)?);
+    if classic(&i.minecraft){args.extend(classic_arguments(meta,&vars)?);}
+    else{args.extend(expand(&meta["arguments"]["game"], &vars)?);}
     args.extend(expand(&extra["arguments"]["game"], &vars)?);
     Ok(args)
 }

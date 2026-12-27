@@ -413,6 +413,7 @@ impl Engine {
         let config = self.config(id);
         let server = config["server"] == true;
         match action {
+            "gallery-toggle" => gallery::toggle(self,&i,p,report),
             "gallery-install" => gallery::install(self,&i,p,report),
             "shader-check" => {self.idle(id)?;anyhow::ensure!(!server,"服务器不加载光影");shaders::prepare(&self.ws,&i,field(p,"file")?,report)},
             "shader-apply" => {self.idle(id)?;shaders::apply(&self.ws,&i,field(p,"planId")?)},
@@ -891,6 +892,7 @@ impl Engine {
             "find-games" => finder::find(&p),
             "recommended-memory" => Ok(json!(finder::memory())),
             "disk-usage" => storage::usage(self),
+            "gallery-list" => gallery::list(self,&p),
             "gallery-search" => gallery::search(self,&p),
             "versions" => game::versions(),
             "loaders" => loader_versions(
@@ -947,7 +949,7 @@ impl Engine {
             "lobby-create" | "clear-downloads" | "switch-player" | "offline-profile" | "remote-join" | "create" | "settings"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
             | "logout" | "install" | "configure" | "mod-organize" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
-            | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
+            | "gallery-toggle" | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
             | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
                 Ok(self.job(action.into(), p))
             }
