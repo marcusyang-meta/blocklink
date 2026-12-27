@@ -90,7 +90,7 @@ function App(){
  const visible=items.filter(x=>Boolean(x.config.server)===(page==='servers'));
  const memories=useHomeMemory();
  const groups=Array.from(new Set(visible.map(i=>String(i.config.library?.group||'')).filter(Boolean)));
- const lastPlay=new Map(memories.map(m=>[m.id,recentTime(m)]));
+ const lastPlay=new globalThis.Map(memories.map(m=>[m.id,recentTime(m)] as const));
  const filtered=visible.filter(i=>(!shelf||i.config.library?.group===shelf)&&[i.instance.name,i.instance.minecraft,loaderName(i.instance),i.config.library?.group].join(' ').toLowerCase().includes(libraryQuery.toLowerCase())).sort((a,b)=>
   Number(!!b.config.library?.favorite)-Number(!!a.config.library?.favorite)||
   (order==='name'?a.instance.name.localeCompare(b.instance.name):order==='version'?b.instance.minecraft.localeCompare(a.instance.minecraft,undefined,{numeric:true}):Number(lastPlay.get(b.instance.instanceId)||0)-Number(lastPlay.get(a.instance.instanceId)||0)));
