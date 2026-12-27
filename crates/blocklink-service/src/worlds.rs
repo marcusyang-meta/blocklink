@@ -43,7 +43,7 @@ fn metadata(path: &Path) -> Result<Value> {
         "hasPlayer":data.contains_key("Player")}),
     )
 }
-fn safe_tree(path: &Path) -> Result<()> {
+pub(super) fn safe_tree(path: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(path)?;
     ensure!(
         !meta.file_type().is_symlink(),
@@ -941,4 +941,17 @@ pub(super) fn migrate(e:&Arc<Engine>, target:&Instance, p:&Value, report:&game::
         return Err(error)
     }
     Ok(json!({"id":id,"worlds":worlds,"copied":copied}))
+}
+
+pub(super) fn checked_world(e:&Engine,i:&Instance,folder:&str)->Result<PathBuf>{
+    child_name(folder)?;
+    let base=e.ws.instance_dir(&i.instance_id)?.join("game");
+    safe_tree(&base)?;
+    let root=if e.config(&i.instance_id)["server"]==true{base}else{base.join("saves")};
+    safe_tree(&root)?;
+    let world=root.join(folder);
+    safe_tree(&world)?;
+    safe_tree(&world.join("level.dat"))?;
+    check_version(&world,i)?;
+    Ok(world)
 }

@@ -12,7 +12,7 @@ export function ManagedHosts(){
  const [name,setName]=useState(''),[connection,setConnection]=useState({host:'',port:22,username:'root',password:'',privateKey:'',passphrase:'',fingerprint:'',releaseTag:'v0.1.4',deploymentMode:'docker'});
  const [confirmed,setConfirmed]=useState(false),[instanceId,setInstanceId]=useState(''),[command,setCommand]=useState(''),[eula,setEula]=useState(false);
  const [create,setCreate]=useState({name:'',minecraft:'1.21.1',loader:'vanilla',memory:4096,port:25565});
- const [mod,setMod]=useState(''),[memory,setMemory]=useState(4096),[port,setPort]=useState(25565),[editor,setEditor]=useState<Json|null>(null);
+ const [memory,setMemory]=useState(4096),[port,setPort]=useState(25565),[editor,setEditor]=useState<Json|null>(null);
  const pending=useRef<Json|null>(null);const [retry,setRetry]=useState(false);
  const loadHosts=async()=>{const list=await api('managed-list');setHosts(list);return list as Json[]};
  useEffect(()=>{void loadHosts().catch(e=>setError(String(e)))},[]);
@@ -72,7 +72,7 @@ export function ManagedHosts(){
      <h3>{t("配置文件")}</h3><button className="button" disabled={localBusy} onClick={()=>send('server-files',{id:instanceId})}>{t("浏览配置文件")}</button>
      {listing&&<div className="host-files"><p>{listing.path||'/'}</p><button className="text-link" disabled={localBusy} onClick={()=>send('server-files',{id:instanceId,path:listing.path.split('/').slice(0,-1).join('/')})}>{t("上级目录")}</button>{listing.entries.map((f:Json)=><button key={f.path} className="button" disabled={localBusy} onClick={()=>send(f.directory?'server-files':'server-file-read',{id:instanceId,path:f.path})}>{f.name}{f.directory?'/':''}</button>)}</div>}
      {editor&&<form onSubmit={e=>{e.preventDefault();void send('server-file-write',{id:instanceId,path:editor.path,text:editor.text,expectedSha256:editor.sha256})}}><label>{editor.path}<textarea rows={10} maxLength={16000} value={editor.text} onChange={e=>setEditor({...editor,text:e.target.value})}/></label><p>{t("保存前会备份原文件；文件被其他操作修改时需要重新打开。")}</p><button className="button" disabled={localBusy||current.running||instanceBusy}>{t("保存文件")}</button></form>}
-     <h3>{t("模组与备份")}</h3><form onSubmit={e=>{e.preventDefault();void send('mod-add',{id:instanceId,project:mod})}}><label>{t("Modrinth 项目 ID 或短名称")}<input required value={mod} onChange={e=>setMod(e.target.value)}/></label><button className="button" disabled={localBusy||current.running||instanceBusy}>{t("安装模组")}</button></form>
+     <h3>{t("模组与备份")}</h3><RemoteSearch key={selected+instanceId} item={current} disabled={localBusy||current.running||instanceBusy} add={project=>send('mod-add',{id:instanceId,project})}/>
      <div className="actions"><button className="button" disabled={localBusy||current.running||instanceBusy} onClick={()=>send('publish',{id:instanceId})}>{t("发布环境")}</button><button className="button" disabled={localBusy||current.running||instanceBusy} onClick={()=>send('world-backup',{id:instanceId})}>{t("创建世界备份")}</button><button className="button" disabled={localBusy} onClick={()=>send('world-backups',{id:instanceId})}>{t("查看备份")}</button><button className="button" disabled={localBusy} onClick={()=>send('server-mods',{id:instanceId})}>{t("查看已安装模组")}</button></div>
      {Array.isArray(mods)&&mods.map((m:Json)=><div className="host-task" key={m.modId}><span>{m.modId}</span><span>{m.version}</span><button className="button" disabled={localBusy||current.running||instanceBusy} onClick={()=>send('mod-remove',{id:instanceId,modId:m.modId})}>{t("移除模组")}</button></div>)}
      {backups.map((b:Json)=><div className="host-task" key={b.id}><strong>{b.name}</strong><span>{new Date(b.createdAt*1000).toLocaleDateString()}</span><button className="button" disabled={localBusy||current.running||instanceBusy} onClick={()=>send('world-backup-restore',{id:instanceId,backupId:b.id})}>{t("恢复为独立世界")}</button></div>)}
@@ -84,4 +84,24 @@ export function ManagedHosts(){
    <section className="panel settings-card"><h2>{t("任务与结果")}</h2><p>{t("已接收表示服务器收到操作；安装是否完成请看下方后台任务。")}</p>{jobs.map(j=><div className="host-task" key={j.id}><strong>{j.action}</strong><span>{j.status}</span><ServiceMessage text={j.message}/></div>)}{commands.slice().reverse().slice(0,15).map(c=><details key={c.id}><summary>{c.action} · {c.status==='done'?t("已接收"):c.status}</summary>{c.error&&<ServiceMessage text={c.error}/>}<pre>{JSON.stringify(c.result,null,2)}</pre></details>)}</section>
   </>}
  </section>
+}
+
+function RemoteSearch({item,disabled,add}:{item:Json;disabled:boolean;add:(id:string)=>Promise<void>}){
+ const [input,set]=useState(''),[rows,show]=useState<Json[]>([]),[error,fail]=useState(''),[loading,wait]=useState(false);
+ if(item.instance.loader.kind==='vanilla')return <p>{t("原版服务器不支持模组。")}</p>;
+ const search=async()=>{wait(true);fail('');show([]);try{
+  const r=await api('search',{query:input.trim(),minecraft:item.instance.minecraft,loader:item.instance.loader.kind,index:input?'relevance':'downloads'});
+  const hits=r.hits.filter((h:Json)=>h.server_side!=='unsupported');show(hits);
+  if(!hits.length)fail(t("暂时没有匹配的内容，换个关键词试试。"));
+ }catch(e){fail(String(e))}finally{wait(false)}};
+ return <><form className="discover-buttons" onSubmit={e=>{e.preventDefault();void search()}}>
+  <input aria-label={t("搜索 Mod")} placeholder={t("搜索名称或关键词…")} value={input} onChange={e=>set(e.target.value)}/>
+  <button className="button" disabled={loading}>{loading?t("正在查找…"):t("搜索")}</button>
+ </form>{error&&<p role="alert"><ServiceMessage text={error}/></p>}
+ {rows.map(h=><div className="discovery-entry panel" key={h.project_id}>
+  <span>{h.icon_url&&<img alt="" loading="lazy" src={h.icon_url}/>}</span>
+  <div><strong>{h.title}</strong><p>{h.description}</p></div>
+  <button className="button" disabled={disabled} onClick={()=>void add(h.project_id)}>{t("安装模组")}</button>
+ </div>)}
+ <details><summary>{t("按项目编号安装")}</summary><button className="button" disabled={!input.trim()||disabled} onClick={()=>void add(input.trim())}>{t("安装模组")}</button></details></>
 }

@@ -228,7 +228,7 @@ pub fn search(query: &str, minecraft: &str, loader: &str, options: &Value) -> Re
     Ok(client()?
         .get("https://api.modrinth.com/v2/search")
         .query(&[
-            ("query", query),
+            ("query", crate::gallery::keyword(query)),
             ("facets", &facets.to_string()),
             ("limit", "24"),
             ("index", index),
