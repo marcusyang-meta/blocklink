@@ -16,13 +16,15 @@
 - 在自己的电脑上开服，通过邀请与使用 Blocklink 的朋友联机，加入前同步服务器发布的模组。
 - 简体中文 / English 即时切换，记住语言选择。
 
+开发版还支持自动查找已有游戏、收藏服务器和使用邀请码联机。已发布的版本可能尚未包含这些功能，操作步骤见[使用指南](docs/GETTING-STARTED.zh-CN.md)。
+
 ## 下载与使用
 
 前往 [GitHub Releases](https://github.com/marcusyang-meta/blocklink/releases) 或 [官网](https://blocklink.jyang.dev/#download)。Windows 完整 ZIP 解压后直接运行 Blocklink.exe，需要 Windows 10/11 x64 与系统 WebView2。
 
 选择玩家档案，创建游戏或安装整合包，然后点击「开始游戏」。所需文件会自动下载。更多步骤见 [使用指南](docs/GETTING-STARTED.zh-CN.md)。重要世界请保留独立备份。
 
-**当前限制：** 微软登录流程已实现，但 Minecraft API 访问尚未获批，不能视为可用。当前本地玩家不能加入需要正版验证的服务器。CurseForge 在线来源未接入。
+**当前限制：** 微软登录流程已实现，但 Minecraft API 访问尚未获批，不能视为可用。当前本地玩家不能加入需要正版验证的服务器。开发版默认可用 Modrinth。只有后台配置了 CurseForge 密钥（`BLOCKLINK_CURSEFORGE_API_KEY`）才会显示该来源，部分作品限制第三方下载。
 
 ## 平台状态
 

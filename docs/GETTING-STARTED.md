@@ -18,13 +18,19 @@ Native builds and service startup tests passed on all four targets. Actual Minec
 
 Microsoft sign-in is not approved for Minecraft API access yet. Local-player profiles cannot join servers requiring authenticated accounts.
 
+## Shortcuts in the development build
+
+- **Keep playing an existing game.** Close it first. Choose **Import existing game** and **Find games on this computer**. Check the folder and version before importing. If the game is missing, select its folder manually.
+- **Return to a server.** Save its address under **Favorite servers**. Choose the matching game version before joining. The server still checks your account.
+- **Try a newer version.** Back up the world first. For supported vanilla upgrades, open a separate copy in the new version. Keep modded worlds on their original setup until you have compatible mods. A copy in a synced folder needs a separate sync app to reach other devices.
+
 ## Bring your worlds
 
 Close the source game. In Worlds & saves, import a world folder, saves folder or .minecraft directory. Match the original game version, loader and mods first. Import creates a separate copy and preserves the original.
 
 ## Play together
 
-Servers run on the host's computer. Create a server or deploy a world, read and accept the Minecraft EULA, then start it. Open a room and send its invitation to friends using Blocklink. They paste it to synchronize content and join. Keep the host computer and background service online. Hosting requires a configured Cloudflare lobby; see [deployment instructions](../lobby/README.md).
+Servers run on the host's computer. Create a server or deploy a world, read and accept the Minecraft EULA, then start it. Open a room and send its invitation to friends using Blocklink. They paste it to synchronize content and join. Keep the host computer and background service online. In the development build, generate an invitation code and have your friend paste it into **Join a friend**. Share it privately and revoke it when finished. Web room links require a [configured lobby](../lobby/README.md).
 
 ## Updates and backups
 

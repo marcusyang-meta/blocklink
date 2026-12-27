@@ -17,6 +17,12 @@ Download and extract the full Windows ZIP, then open Blocklink.exe. Choose your 
 
 Choose the native package for your OS and processor on GitHub Releases. On macOS, extract the app ZIP or use the DMG. On Linux, make the extracted AppImage executable, or install the DEB. These unsigned previews passed native build and service tests; Minecraft graphics, audio, input and shader testing is still pending. macOS notarization is not configured.
 
+## 开发版常用操作
+
+- **继续玩以前的游戏**。先退出原游戏，选「导入已有游戏」→「自动查找电脑里的游戏」。确认目录和版本后再导入。没找到时可以手动选文件夹。
+- **下次直接进服**。在「收藏的服务器」里保存地址，选好对应的游戏版本再加入。服务器仍会验证账号。
+- **用新版本试玩旧世界**。先备份。支持升级的原版世界可以复制一份到新版本。模组世界请先确认模组兼容。选择同步文件夹时，需要电脑上的同步软件把副本传到其他设备。
+
 ## 带上已有存档 / Bring your worlds
 
 关闭原游戏，在游戏的「世界与存档」选择导入，选择世界文件夹、saves 或 .minecraft。确保目标游戏的版本、Loader 和 Mods 与原世界匹配。导入创建独立副本，原世界保留。
@@ -25,9 +31,9 @@ Close the source game. In Worlds & saves, import a world folder, saves folder or
 
 ## 和朋友一起玩 / Play together
 
-服务器在房主自己的电脑上运行。创建服务器或部署已有世界，阅读并同意 Minecraft EULA 后启动服务器，开启房间并把邀请发给朋友。朋友也需要 Blocklink，粘贴邀请后同步玩法并加入。房主需要保持电脑及后台服务在线。房间服务需要可用的 Cloudflare 大厅配置；见 lobby/README.md。
+服务器在房主自己的电脑上运行。创建服务器或部署已有世界，阅读并同意 Minecraft EULA 后启动服务器，开启房间并把邀请发给朋友。朋友也需要 Blocklink，粘贴邀请后同步玩法并加入。房主需要保持电脑及后台服务在线。开发版可以直接生成邀请码，朋友在「加入朋友」里粘贴即可。只发给信任的人，用完可以撤销。网页房间链接需要房主配置好[大厅](../lobby/README.md)。
 
-Servers run on the host's computer. Create a server or deploy a world, accept the Minecraft EULA and start it. Open a room and send its invitation to friends using Blocklink. They paste it to sync and join. Keep the host computer and background service online. Hosting requires a configured Cloudflare lobby; see lobby/README.md.
+Servers run on the host's computer. Create a server or deploy a world, accept the Minecraft EULA and start it. Open a room and send its invitation to friends using Blocklink. They paste it to sync and join. Keep the host computer and background service online. In the development build, generate an invitation code and have your friend paste it into **Join a friend**. Share it privately and revoke it when finished. Web room links require a [configured lobby](../lobby/README.md).
 
 ## 更新与备份 / Updates and backups
 
