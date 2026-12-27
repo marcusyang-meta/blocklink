@@ -940,5 +940,7 @@
   "安装模组和依赖": "Install mods and dependencies",
   "切换玩家": "Switch player",
   "已允许用 Blocklink 打开网页邀请": "Blocklink can now open room invitations",
-  "允许从网页打开邀请": "Enable invites from the web"
+  "允许从网页打开邀请": "Enable invites from the web",
+  "登录拥有 Minecraft Java 版的微软账户。启动游戏前会联网验证。": "Sign in with the Microsoft account that owns Minecraft: Java Edition. An online check is required before play.",
+  "微软登录暂不可用，请稍后再试。": "Microsoft sign-in is currently unavailable. Try again later."
 }

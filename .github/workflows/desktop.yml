@@ -1,4 +1,4 @@
-name: Build Windows, macOS and Linux
+name: Verified account edition
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -62,35 +62,18 @@ jobs:
       - name: Test native desktop host (Unix)
         if: runner.os != 'Windows'
         run: python scripts/service-smoke.py target/${{ matrix.target }}/release/blocklink-desktop
-      - name: Cloud desktop and Minecraft rendering (Linux)
+      - name: Verified account desktop (Linux)
         if: runner.os == 'Linux'
-        continue-on-error: true
         timeout-minutes: 15
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: xvfb-run -a dbus-run-session -- python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --game --report cloud-checks/Linux.json
-      - name: Render classic vanilla clients on the Linux desktop
-        if: runner.os == 'Linux' && github.event_name == 'pull_request'
-        timeout-minutes: 25
-        env:
-          LIBGL_ALWAYS_SOFTWARE: '1'
-          ALSOFT_DRIVERS: 'null'
-          JAVA_TOOL_OPTIONS: '-Dorg.lwjgl.opengl.Display.allowSoftwareOpenGL=true'
-        run: |
-          xvfb-run -a xrandr --query
-          result=0
-          for version in 1.8.9 1.12.2; do
-            xvfb-run -a dbus-run-session -- python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --classic "$version" --report "cloud-checks/classic-$version.json" || result=1
-          done
-          exit "$result"
+        run: xvfb-run -a dbus-run-session -- python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --report cloud-checks/Linux.json
       - name: Cloud desktop rendering (Windows)
         if: runner.os == 'Windows'
-        continue-on-error: true
         timeout-minutes: 4
         run: python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop.exe --report cloud-checks/Windows.json
       - name: Cloud desktop rendering (macOS)
         if: runner.os == 'macOS'
-        continue-on-error: true
         timeout-minutes: 4
         run: python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --report cloud-checks/${{ matrix.label }}.json
       - uses: actions/upload-artifact@v4
@@ -101,15 +84,9 @@ jobs:
           if-no-files-found: warn
       - name: Portable archives with licenses and checksums
         run: python scripts/package-portable.py target/${{ matrix.target }}/release ${{ matrix.label }}
-      - name: Sign updater payloads
-        if: github.event_name != 'pull_request'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: python scripts/sign-updates.py target/${{ matrix.target }}/release ${{ matrix.label }}
       - uses: actions/upload-artifact@v4
         with:
-          name: Blocklink-${{ matrix.label }}
+          name: Blocklink-Verified-${{ matrix.label }}
           if-no-files-found: error
           path: |
             dist-packages/*

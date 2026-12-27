@@ -31,6 +31,13 @@ with tempfile.TemporaryDirectory(prefix='blocklink-cloud-',ignore_cleanup_errors
   else:raise TimeoutError('Frontend did not confirm readiness')
   assert rpc('status')['serviceProtocol']==1;report['desktop']='passed: rendered frontend and authenticated service'
   print(report['desktop'],flush=True)
+  assert rpc('status')['verifiedEdition'] is True
+  for action,payload in [('offline-profile',{'name':'CloudCheck'}),('settings',{'clientId':'override'})]:
+   try:rpc(action,payload)
+   except RuntimeError as e:assert '此版本仅支持微软登录' in str(e),str(e)
+   else:raise AssertionError('Accepted forbidden account action: '+action)
+  assert not rpc('status').get('account')
+  print('Verified edition rejects local profiles and app ID overrides',flush=True)
   if a.game or a.join or a.classic:
    if a.join:
     ident=job('remote-join',{'name':'Cross-network acceptance','invitation':os.environ['BLOCKLINK_TEST_INVITATION']})['id']

@@ -75,7 +75,7 @@ fn downloaded_invite_is_only_a_room(){
     }
 }
 pub fn default_root() -> PathBuf {
-    directories::ProjectDirs::from("app", "Blocklink", "Blocklink")
+    directories::ProjectDirs::from("app", "Blocklink", "BlocklinkVerified")
         .expect("用户数据目录不可用")
         .data_local_dir()
         .to_path_buf()
@@ -113,11 +113,8 @@ impl Engine {
         } else {
             json!({"clientId":auth::product_client_id(),"instances":{}})
         };
-        // Existing installations also adopt the product ID when upgrading.
-        if settings["clientId"].as_str().unwrap_or("").is_empty() {
-            let bundled=auth::product_client_id();
-            if uuid::Uuid::parse_str(bundled).is_ok(){settings["clientId"]=json!(bundled);}
-        }
+        settings["clientId"]=json!(auth::product_client_id());
+        settings["authMode"]=json!("microsoft");
         if settings["lobbyUrl"].as_str().is_none() {
             settings["lobbyUrl"] = json!("https://blocklink-lobby.junjie-f33.workers.dev/");
         }
@@ -141,9 +138,7 @@ impl Engine {
     }
     fn active_account(&self, refresh: bool) -> Result<Value> {
         let settings = self.settings.lock().unwrap().clone();
-        if settings["authMode"] == "offline" {
-            return auth::offline(field(&settings, "offlineName")?);
-        }
+
         if refresh {
             auth::account(self.ws.root())
         } else {
@@ -200,7 +195,7 @@ impl Engine {
             }
         }
         Ok(
-            json!({"curseEnabled":curse::enabled(),"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
+            json!({"verifiedEdition":true,"curseEnabled":false,"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
         )
     }
     fn job(self: &Arc<Self>, action: String, mut payload: Value) -> Value {
@@ -315,6 +310,7 @@ impl Engine {
         Ok(())
     }
     fn execute(self: &Arc<Self>, action: &str, p: &Value, report: game::Reporter) -> Result<Value> {
+        if matches!(action, "lobby-create"|"remote-join") { self.active_account(true)?; }
         if action=="crafty-preview"||action=="crafty-copy"{return provision::migrate(self,p,action=="crafty-copy",report)}
         if action == "managed-deploy" { return provision::deploy(self, p, report); }
         if ["instance-delete", "instance-restore"].contains(&action) {
@@ -394,45 +390,13 @@ impl Engine {
             return Ok(json!({"id":id}));
         }
         if action=="clear-downloads" {return storage::clean(self,p);}
-        if action == "settings" {
-            let id = p["clientId"].as_str().unwrap_or("");
-            if !id.is_empty() {
-                uuid::Uuid::parse_str(id)?;
-            }
-            self.settings.lock().unwrap()["clientId"] = json!(id);
-            self.save_settings()?;
-            return Ok(json!({"saved":true}));
-        }
         if action=="switch-player"{
             auth::select(self.ws.root(),field(p,"player")?)?;
             self.settings.lock().unwrap()["authMode"]=json!("microsoft");
             self.save_settings()?;
             return Ok(json!({}));
         }
-        if action == "offline-profile" {
-            let account = auth::offline(field(p, "name")?)?;
-            {
-                let mut settings = self.settings.lock().unwrap();
-                let mut recent=settings["offlinePlayers"].as_array().cloned().unwrap_or_default();
-                if let Some(name)=settings["offlineName"].as_str(){
-                    if !recent.iter().any(|v|v==name){recent.push(json!(name));}
-                }
-                recent.retain(|name|name!=&account["name"]);
-                recent.insert(0,account["name"].clone());
-                recent.truncate(16);
-                settings["offlinePlayers"]=json!(recent);
-                settings["offlineName"] = account["name"].clone();
-                settings["authMode"] = json!("offline");
-            }
-            self.save_settings()?;
-            return Ok(auth::public(&account));
-        }
         if action == "logout" {
-            if self.settings.lock().unwrap()["authMode"] == "offline" {
-                self.settings.lock().unwrap()["authMode"] = json!("microsoft");
-                self.save_settings()?;
-                return Ok(json!({}));
-            }
             auth::logout(self.ws.root())?;
             return Ok(json!({}));
         }
@@ -812,6 +776,9 @@ impl Engine {
             self.shutting_down.store(true,std::sync::atomic::Ordering::SeqCst);
             return Ok(json!({"ready":true}));
         }
+        if action.starts_with("curse-") { bail!("该来源未启用") }
+        if matches!(action,"offline-profile"|"settings") { bail!("此版本仅支持微软登录") }
+        if matches!(action,"peer-invite"|"remote-invite"|"server-status") { self.active_account(true)?; }
         if (action == "remote-join"
             && p["invitation"]
                 .as_str()
@@ -982,7 +949,7 @@ impl Engine {
                 f.read_to_end(&mut b)?;
                 Ok(json!({"text":String::from_utf8_lossy(&b)}))
             }
-            "lobby-create" | "clear-downloads" | "switch-player" | "offline-profile" | "remote-join" | "create" | "settings"
+            "lobby-create" | "clear-downloads" | "switch-player" | "remote-join" | "create"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
             | "logout" | "install" | "configure" | "mod-organize" | "curse-add" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
             | "gallery-toggle" | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
@@ -1095,14 +1062,14 @@ pub fn prepare_service_update(root: &Path) -> Result<Value> {
     rpc_timeout(root, "prepare-app-update", json!({}), Duration::from_secs(5))
 }
 fn compatible_service(status: &Value) -> bool {
-    status["serviceVersion"].as_str() == Some(env!("CARGO_PKG_VERSION")) && status["serviceProtocol"] == 1
+    status["verifiedEdition"] == true && status["serviceVersion"].as_str() == Some(env!("CARGO_PKG_VERSION")) && status["serviceProtocol"] == 1
 }
 #[test]
 fn service_compatibility_requires_version_and_protocol() {
     assert!(!compatible_service(&json!({})));
     assert!(!compatible_service(&json!({"serviceVersion":"0.0.0","serviceProtocol":1})));
     assert!(!compatible_service(&json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":2})));
-    assert!(compatible_service(&json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1})));
+    assert!(compatible_service(&json!({"verifiedEdition":true,"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1})));
 }
 pub fn ensure_service(root: &Path) -> Result<()> {
     let probe = || rpc_timeout(root, "status", json!({}), Duration::from_secs(3));
@@ -1167,4 +1134,17 @@ fn loader_versions(kind: &str, mc: &str) -> Result<Value> {
   for _ in 0..100{if e.jobs.lock().unwrap().iter().any(|j|j["id"]==second["jobId"]&&j["status"]=="error"){break}std::thread::sleep(Duration::from_millis(10));}
   assert!(e.jobs.lock().unwrap().iter().any(|j|j["id"]==second["jobId"]&&j["status"]=="error"));Ok(())
  }
+}
+
+#[test]
+fn verified_edition_refuses_local_accounts_and_legacy_settings() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    write_json(&tmp.path().join("settings.json"),&json!({"authMode":"offline","offlineName":"Test","clientId":"legacy","instances":{}}))?;
+    let engine=Arc::new(Engine::new(tmp.path())?);
+    assert!(engine.dispatch("offline-profile",json!({"name":"Test"})).is_err());
+    assert!(engine.dispatch("settings",json!({"clientId":"different"})).is_err());
+    assert_eq!(engine.settings.lock().unwrap()["clientId"],auth::product_client_id());
+    assert_eq!(engine.settings.lock().unwrap()["authMode"],"microsoft");
+    assert!(!compatible_service(&json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1})));
+    Ok(())
 }

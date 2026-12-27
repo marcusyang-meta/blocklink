@@ -5,9 +5,9 @@ use std::{path::PathBuf,sync::Mutex,time::Duration};
 pub struct Pending(pub Mutex<Option<tauri_plugin_updater::Update>>);
 #[tauri::command]
 pub async fn check_update(app:tauri::AppHandle,pending:tauri::State<'_,Pending>)->Result<Value,String>{
-    let update=app.updater_builder().timeout(Duration::from_secs(30)).build().map_err(|e|e.to_string())?.check().await.map_err(|e|e.to_string())?;
-    let result=update.as_ref().map(|u|json!({"version":u.version,"currentVersion":u.current_version,"notes":u.body})).unwrap_or(Value::Null);
-    *pending.0.lock().unwrap()=update;Ok(result)
+    // This edition must never update to another release channel.
+    let _ = (app,pending);
+    Ok(Value::Null)
 }
 #[tauri::command]
 pub async fn install_update(app:tauri::AppHandle,state:tauri::State<'_,AppState>,pending:tauri::State<'_,Pending>,progress:tauri::ipc::Channel<Value>)->Result<(),String>{

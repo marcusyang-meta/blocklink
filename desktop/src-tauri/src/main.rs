@@ -16,16 +16,8 @@ fn read_invite(path:PathBuf)->Option<String>{
     blocklink_service::invitation_url(&link)
 }
 #[tauri::command]
-fn enable_invites(app:tauri::AppHandle)->Result<(),String>{
-    #[cfg(any(target_os="linux",target_os="windows"))]
-    {
-        if !app.deep_link().is_registered("blocklink").unwrap_or(false) {
-            app.deep_link().register("blocklink").map_err(|_|"请使用邀请文件，或在启动器中粘贴邀请链接".to_owned())?;
-        }
-        return Ok(())
-    }
-    #[cfg(not(any(target_os="linux",target_os="windows")))]
-    {let _=app;Err("请使用安装版打开邀请链接".to_owned())}
+fn enable_invites(_app:tauri::AppHandle)->Result<(),String>{
+    Err("请在加入朋友中粘贴邀请链接".to_owned())
 }
 #[tauri::command]
 fn startup_invite(app:tauri::AppHandle)->Option<String>{
