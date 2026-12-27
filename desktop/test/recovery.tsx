@@ -1,3 +1,6 @@
+import {cleanReport} from '../src/Report';
+import {Care} from '../src/Care';
+import {InstalledMods} from '../src/InstalledMods';
 import {Discover} from '../src/Discover';
 import {Favorites} from '../src/Favorites';
 import {LaunchOptions} from '../src/LaunchOptions';
@@ -13,8 +16,11 @@ const mode=location.hash.slice(1);
 const calls:any[]=[];
 const mock=(window as any);
 mock.calls=calls;
+mock.clean=cleanReport;
 mock.__TAURI_INTERNALS__={invoke:async (_:string,req:any)=>{
  calls.push(req);
+ if(req.action==='installed-mod-categories')return {entries:{}};
+ if(req.action==='mod-labels')return {};
  if(req.action==='server-status')return {online:2,max:12,name:'1.21.1',ms:37,motd:'Test server'};
  if(req.action==='gallery-search')return {hits:[{project_id:'abc',title:'Example '+req.payload.kind,author:'Test'}],total_hits:1};
  if(req.action==='world-list')return {worlds:[{name:'Test',folder:'saved',minecraft:'1.21.1'}]};
@@ -26,7 +32,8 @@ function Preferences(){
  const [value,change]=React.useState({jvm:'',display:'default'});
  return <><LaunchOptions value={value} onChange={change} server={false}/><output>{JSON.stringify(value)}</output></>
 }
-mock.render=(jobs:any[]=[])=>root.render(mode==='favorites'?<Favorites disabled={false} join={v=>{mock.joined=v}}/>:mode==='discover'?<Discover item={item} jobs={jobs} refresh={async()=>{}} browse={()=>{}}/>:mode==='options'?<Preferences/>:mode==='worlds'
+function Auto(){const [value,set]=React.useState({});return <><Care value={value} update={set} server/><output>{JSON.stringify(value)}</output></>}
+mock.render=(jobs:any[]=[])=>root.render(mode==='care'?<Auto/>:mode==='mods'?<InstalledMods item={{...item,mods:[{modId:'iris',sha512:'sample',version:'1.0'}]}} busy={false} onRemove={()=>{}} onVersion={()=>{}} jobs={jobs}/>:mode==='favorites'?<Favorites disabled={false} join={v=>{mock.joined=v}}/>:mode==='discover'?<Discover item={item} jobs={jobs} refresh={async()=>{}} browse={()=>{}}/>:mode==='options'?<Preferences/>:mode==='worlds'
  ? <WorldBackups item={item} jobs={jobs}/>
  : <TrashPanel item={mode==='restore'?undefined:item} jobs={jobs} onComplete={result=>{mock.outcome=result}}/>);
 mock.render();

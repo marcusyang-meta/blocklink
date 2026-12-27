@@ -48,6 +48,18 @@ async fn save_pack(app: tauri::AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || app.dialog().file().add_filter("Minecraft Modpack", &["mrpack"]).set_file_name("My-modpack.mrpack").blocking_save_file().map(|f|f.to_string())).await.map_err(|e|e.to_string())
 }
 #[tauri::command]
+async fn save_diagnostic(app:tauri::AppHandle,text:String)->Result<bool,String>{
+    use tauri_plugin_dialog::DialogExt;
+    if text.len()>524288{return Err("报告过长".into())}
+    tauri::async_runtime::spawn_blocking(move||{
+        let Some(f)=app.dialog().file().add_filter("Text",&["txt"]).set_file_name("Blocklink-report.txt").blocking_save_file() else{return Ok(false)};
+        let path=f.into_path().map_err(|e|e.to_string())?;
+        if path.extension().and_then(|v|v.to_str())!=Some("txt"){return Err("请选择 .txt 文件".to_string())}
+        std::fs::write(path,text).map_err(|e|e.to_string())?;
+        Ok(true)
+    }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
 fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     if ![
@@ -159,6 +171,7 @@ fn main() {
             pick_mod,
             pick_pack,
             save_pack,
+            save_diagnostic,
             updates::confirm_update_startup,
             updates::check_update,
             updates::install_update,

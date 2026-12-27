@@ -84,7 +84,7 @@ pub(super) fn recover_jobs(root:&Path)->Result<Vec<Value>>{
 }
 fn snapshot(engine:&Engine)->Result<Value>{
     let status=engine.status()?;
-    let instances=status["instances"].as_array().context("Invalid status")?.iter().filter(|i|i["config"]["server"]==true).take(30).map(|i|json!({"instance":i["instance"],"running":i["running"],"installed":i["installed"],"port":i["config"]["port"],"published":i["published"]})).collect::<Vec<_>>();
+    let instances=status["instances"].as_array().context("Invalid status")?.iter().filter(|i|i["config"]["server"]==true).take(30).map(|i|json!({"instance":i["instance"],"running":i["running"],"installed":i["installed"],"port":i["config"]["port"],"care":i["config"]["care"],"published":i["published"]})).collect::<Vec<_>>();
     let jobs=status["jobs"].as_array().context("Invalid jobs")?.iter().rev().take(30).map(|j|json!({"id":j["id"],"instanceId":j["instanceId"],"action":j["action"],"status":j["status"],"message":j["message"].as_str().unwrap_or("").chars().take(512).collect::<String>(),"result":if ["create","world-backup","world-backup-restore"].contains(&j["action"].as_str().unwrap_or("")){j["result"].clone()}else{Value::Null}})).collect::<Vec<_>>();
     Ok(json!({"version":env!("CARGO_PKG_VERSION"),"instances":instances,"jobs":jobs}))
 }
@@ -93,7 +93,7 @@ fn validate(engine:&Engine,action:&str,p:&mut Value)->Result<()>{
     anyhow::ensure!(allowed.contains(&action)&&p.is_object(),"Action not permitted for a managed server");
     if action=="create"{anyhow::ensure!(engine.ws.instances()?.len()<30,"Managed host instance limit reached");p["server"]=json!(true);}
     else{let id=field(p,"id")?;engine.ws.instance(id)?;anyhow::ensure!(engine.config(id)["server"]==true,"Only server instances can be remotely administered");}
-    for key in ["launchOptions","javaPath","serverId","peerInvitation","remoteInvitation","lobbyInvitation"]{anyhow::ensure!(p.get(key).is_none(),"Local executables and invitations are not remote command parameters");}
+    for key in ["library","automatic","quickWorld","quickServer","launchOptions","javaPath","serverId","peerInvitation","remoteInvitation","lobbyInvitation"]{anyhow::ensure!(p.get(key).is_none(),"Local executables and invitations are not remote command parameters");}
     Ok(())
 }
 fn config_path(root:&Path,relative:&str)->Result<PathBuf>{

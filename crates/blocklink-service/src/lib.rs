@@ -21,6 +21,8 @@ mod preflight;
 mod shaders;
 mod auto_launch;
 mod home;
+mod care;
+mod storage;
 mod gallery;
 mod servers;
 mod launch_options;
@@ -64,6 +66,7 @@ struct Engine {
     settings: Mutex<Value>,
     jobs: Mutex<Vec<Value>>,
     children: Mutex<HashMap<String, Child>>,
+    watches: Mutex<HashMap<String,care::Watch>>,
     gate: Mutex<()>,
     remote_port: Mutex<Option<u16>>,
     peer: Mutex<Option<Arc<peer::Peer>>>,
@@ -97,6 +100,7 @@ impl Engine {
             settings: Mutex::new(settings),
             jobs: Mutex::new(managed::recover_jobs(root)?),
             children: Mutex::new(HashMap::new()),
+            watches: Mutex::new(HashMap::new()),
             gate: Mutex::new(()),
             remote_port: Mutex::new(None),
             peer: Mutex::new(None),
@@ -134,6 +138,7 @@ impl Engine {
             }
             c.remove(id);
             drop(c);
+            care::exited(self,id,status.success());
             if let Some(peer) = self.peer.lock().unwrap().as_ref() {
                 peer.close_bridge(id);
             }
@@ -209,6 +214,9 @@ impl Engine {
             match e.execute(&action, &payload, report) {
                 Ok(v) => e.update_job(&jid, "done", "已完成", v),
                 Err(error) => {
+                    if action=="launch"&&payload["automatic"]==true{
+                        if let Some(id)=payload["id"].as_str(){if !e.is_running(id){care::stop(&e,id);}}
+                    }
                     let recovery=if action=="launch" {payload["id"].as_str().map(|id|auto_launch::finish(&e,id,true)).transpose()}else{Ok(None)};
                     let message=match recovery {Ok(_)=>format!("{error:#}"),Err(r)=>format!("{error:#}；恢复先前环境时出错：{r:#}")};
                     e.update_job(&jid,if error.is::<transfers::Cancelled>() {"cancelled"} else {"error"},&message,Value::Null)
@@ -355,6 +363,7 @@ impl Engine {
             }
             return Ok(json!({"id":id}));
         }
+        if action=="clear-downloads" {return storage::clean(self,p);}
         if action == "settings" {
             let id = p["clientId"].as_str().unwrap_or("");
             if !id.is_empty() {
@@ -368,6 +377,14 @@ impl Engine {
             let account = auth::offline(field(p, "name")?)?;
             {
                 let mut settings = self.settings.lock().unwrap();
+                let mut recent=settings["offlinePlayers"].as_array().cloned().unwrap_or_default();
+                if let Some(name)=settings["offlineName"].as_str(){
+                    if !recent.iter().any(|v|v==name){recent.push(json!(name));}
+                }
+                recent.retain(|name|name!=&account["name"]);
+                recent.insert(0,account["name"].clone());
+                recent.truncate(16);
+                settings["offlinePlayers"]=json!(recent);
                 settings["offlineName"] = account["name"].clone();
                 settings["authMode"] = json!("offline");
             }
@@ -433,6 +450,13 @@ impl Engine {
                     if let Some(options) = p.get("launchOptions") {
                         c["launchOptions"] = launch_options::validate(options,server)?;
                     }
+                    if let Some(opts)=p.get("care"){c["care"]=care::options(opts,server);}
+                    if let Some(org)=p.get("library"){
+                        let group=org["group"].as_str().unwrap_or("").trim();
+                        let icon=org["icon"].as_str().unwrap_or("");
+                        anyhow::ensure!(group.chars().count()<=48&&icon.chars().count()<=8,"名称或图标太长");
+                        c["library"]=json!({"group":group,"icon":icon,"favorite":org["favorite"]==true});
+                    }
                     c["port"] = json!(port);
                     c["javaPath"] = json!(p["javaPath"].as_str().unwrap_or(""));
                     c["serverId"] = json!(binding);
@@ -480,6 +504,10 @@ impl Engine {
                 worlds::backup_all(self,id,"Mod 回滚前",&report)?;
                 mods::restore_snapshot(&self.ws,&i,field(p,"snapshotId")?)
             }
+            "mod-organize" => {
+                self.idle(id)?;
+                mods::organize(&self.ws,&i,p)
+            }
             "mod-toggle" => {
                 self.idle(id)?;
                 mods::toggle(&self.ws,&i,field(p,"modId")?,p["enabled"].as_bool().context("缺少启用状态")?)
@@ -511,6 +539,7 @@ impl Engine {
             }
             "launch" => {
                 self.idle(id)?;
+                if p["automatic"]==true&&!care::allow(self,id){bail!("自动启动已取消")}
                 if config["deploymentStatus"]
                     .as_str()
                     .is_some_and(|s| s != "ready")
@@ -658,6 +687,7 @@ impl Engine {
                 .spawn()?;
                 let pid = child.id();
                 self.children.lock().unwrap().insert(id.into(), child);
+                if server{care::launched(self,id,&config,p["automatic"]==true);}
                 if !server {let _=auto_launch::finish(self,id,false);let _=home::record(self,id);}
                 report(
                     if server {
@@ -670,6 +700,7 @@ impl Engine {
                 Ok(json!({"pid":pid}))
             }
             "stop" => {
+                if server {care::stop(self,id);}
                 let mut children = self.children.lock().unwrap();
                 let child = children.get_mut(id).context("进程未运行")?;
                 if server && p["force"] != true {
@@ -694,6 +725,7 @@ impl Engine {
                 if command.len() > 2048 || command.contains(['\n', '\r']) {
                     bail!("每次只允许一条命令")
                 };
+                if command.trim().trim_start_matches('/').eq_ignore_ascii_case("stop"){care::stop(self,id);}
                 self.children
                     .lock()
                     .unwrap()
@@ -705,7 +737,12 @@ impl Engine {
                     .write_all(format!("{command}\n").as_bytes())?;
                 Ok(json!({}))
             }
-            "world-backup" => worlds::backup_all(self,id,"手动备份",&report),
+            "world-backup" => {
+                let automatic=p["automatic"]==true;
+                let v=worlds::backup_all(self,id,if automatic{"自动备份"}else{"手动备份"},&report)?;
+                if automatic{write_json(&dir.join("automatic-backup.json"),&json!({"last":auth::now()}))?;}
+                Ok(v)
+            },
             "world-backup-restore" => worlds::restore_backup(self,id,field(p,"backupId")?,&report),
             "duplicate" => {
                 self.idle(id)?;
@@ -844,6 +881,7 @@ impl Engine {
             "status" => self.status(),
             "trash-list" => trash::list(self),
             "server-status" => servers::status(field(&p,"address")?),
+            "disk-usage" => storage::usage(self),
             "gallery-search" => gallery::search(self,&p),
             "versions" => game::versions(),
             "loaders" => loader_versions(
@@ -856,6 +894,7 @@ impl Engine {
                 p["loader"].as_str().unwrap_or("fabric"),
                 &p,
             ),
+            "mod-labels" => mods::labels(&self.ws,&self.ws.instance(field(&p,"id")?)?),
             "mod-update-state" => mods::update_state(&self.ws,&self.ws.instance(field(&p,"id")?)?),
             "mod-versions" => mods::versions(
                 field(&p, "project")?,
@@ -896,9 +935,9 @@ impl Engine {
                 f.read_to_end(&mut b)?;
                 Ok(json!({"text":String::from_utf8_lossy(&b)}))
             }
-            "lobby-create" | "offline-profile" | "remote-join" | "create" | "settings"
+            "lobby-create" | "clear-downloads" | "offline-profile" | "remote-join" | "create" | "settings"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
-            | "logout" | "install" | "configure" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
+            | "logout" | "install" | "configure" | "mod-organize" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
             | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
             | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
                 Ok(self.job(action.into(), p))
@@ -935,6 +974,7 @@ pub fn serve(root: PathBuf) -> Result<()> {
         &json!({"port":port,"token":token,"pid":std::process::id()}),
     )?;
     managed::start(&engine)?;
+    care::start(&engine);
     let stop_requested = managed::shutdown_signal(&root)?;
     while !engine.shutting_down.load(std::sync::atomic::Ordering::SeqCst) {
         if stop_requested.load(std::sync::atomic::Ordering::SeqCst) { managed::shutdown(&engine); break; }

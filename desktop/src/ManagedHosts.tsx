@@ -1,3 +1,4 @@
+import {Care} from './Care';
 import React,{useEffect,useRef,useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {t,useLocale,ServiceMessage} from './i18n';
@@ -12,6 +13,7 @@ export function ManagedHosts(){
  const [name,setName]=useState(''),[connection,setConnection]=useState({host:'',port:22,username:'root',password:'',privateKey:'',passphrase:'',fingerprint:'',releaseTag:'v0.1.4',deploymentMode:'docker'});
  const [confirmed,setConfirmed]=useState(false),[instanceId,setInstanceId]=useState(''),[command,setCommand]=useState(''),[eula,setEula]=useState(false);
  const [create,setCreate]=useState({name:'',minecraft:'1.21.1',loader:'vanilla',memory:4096,port:25565});
+ const [care,updateCare]=useState<Json>({});
  const [memory,setMemory]=useState(4096),[port,setPort]=useState(25565),[editor,setEditor]=useState<Json|null>(null);
  const pending=useRef<Json|null>(null);const [retry,setRetry]=useState(false);
  const loadHosts=async()=>{const list=await api('managed-list');setHosts(list);return list as Json[]};
@@ -33,7 +35,7 @@ export function ManagedHosts(){
  const backups=last('world-backups')?.items||[],mods=last('server-mods')||[],listing=last('server-files');
  const fileResult=results.filter(c=>['server-file-read','server-file-write'].includes(c.action)&&c.result?.sha256).slice(-1)[0];
  useEffect(()=>{if(!instanceId&&instances.length)setInstanceId(instances[0].instance.instanceId)},[instances.length,instanceId]);
- useEffect(()=>{setEditor(null);setEula(false);if(current){setMemory(current.instance.runtime.memoryMiB);setPort(current.port)}},[instanceId]);
+ useEffect(()=>{setEditor(null);setEula(false);if(current){updateCare(current.care||{});setMemory(current.instance.runtime.memoryMiB);setPort(current.port)}},[instanceId]);
  useEffect(()=>{if(fileResult){if(fileResult.action==='server-file-read')setEditor(fileResult.result);else setEditor(old=>old?.path===fileResult.result.path?{...old,sha256:fileResult.result.sha256}:old)}},[fileResult?.id]);
  return <section className="managed-hosts">
   <div className="section-heading"><div><h1>{t("远程服务器")}</h1><p>{t("添加自己的 Linux 主机，部署后在这里管理。")}</p></div><button className="button primary" onClick={()=>setAdding(!adding)}>{t("添加主机")}</button></div>
@@ -68,7 +70,7 @@ export function ManagedHosts(){
     {current&&<><p>{current.instance.minecraft} · {current.running?t("正在运行"):t("已停止")}</p><label className="checkbox"><input type="checkbox" checked={eula} onChange={e=>setEula(e.target.checked)}/>{t("我已阅读并同意 Minecraft EULA")}</label><button className="text-link" onClick={()=>invoke('open_link',{url:'https://www.minecraft.net/eula'}).catch(e=>setError(String(e)))}>{t("阅读 Minecraft EULA ")}</button>
      <div className="actions"><button className="button primary" disabled={localBusy||instanceBusy||current.running||!eula} onClick={()=>send('launch',{id:instanceId,eula:true})}>{t("启动服务器")}</button><button className="button" disabled={localBusy||!current.running} onClick={()=>send('stop',{id:instanceId})}>{t("停止服务器")}</button><button className="button" disabled={localBusy||current.running||instanceBusy} onClick={()=>send('install',{id:instanceId})}>{t("检查并修复安装")}</button><button className="button" disabled={localBusy} onClick={()=>send('logs',{id:instanceId})}>{t("刷新日志")}</button></div>
      <pre className="console">{last('logs')?.text||t("等待日志…")}</pre><form className="console-input" onSubmit={e=>{e.preventDefault();void send('console',{id:instanceId,command});setCommand('')}}><input aria-label={t("服务器命令")} value={command} onChange={e=>setCommand(e.target.value)} maxLength={2048} placeholder="list"/><button className="button" disabled={localBusy||!current.running||!command.trim()}>{t("发送")}</button></form>
-     <h3>{t("服务器设置")}</h3><form onSubmit={e=>{e.preventDefault();void send('configure',{id:instanceId,memory,port})}}><div className="form-grid"><label>{t("内存（MB）")}<input type="number" min={512} max={131072} value={memory} onChange={e=>setMemory(Number(e.target.value))}/></label><label>{t("服务器端口")}<input type="number" min={1024} max={65535} value={port} onChange={e=>setPort(Number(e.target.value))}/></label></div><button className="button" disabled={localBusy||current.running||instanceBusy}>{t("保存设置")}</button></form>
+     <h3>{t("服务器设置")}</h3><form onSubmit={e=>{e.preventDefault();void send('configure',{id:instanceId,memory,port,care})}}><div className="form-grid"><label>{t("内存（MB）")}<input type="number" min={512} max={131072} value={memory} onChange={e=>setMemory(Number(e.target.value))}/></label><label>{t("服务器端口")}<input type="number" min={1024} max={65535} value={port} onChange={e=>setPort(Number(e.target.value))}/></label></div><Care server value={care} update={updateCare}/><button className="button" disabled={localBusy||current.running||instanceBusy}>{t("保存设置")}</button></form>
      <h3>{t("配置文件")}</h3><button className="button" disabled={localBusy} onClick={()=>send('server-files',{id:instanceId})}>{t("浏览配置文件")}</button>
      {listing&&<div className="host-files"><p>{listing.path||'/'}</p><button className="text-link" disabled={localBusy} onClick={()=>send('server-files',{id:instanceId,path:listing.path.split('/').slice(0,-1).join('/')})}>{t("上级目录")}</button>{listing.entries.map((f:Json)=><button key={f.path} className="button" disabled={localBusy} onClick={()=>send(f.directory?'server-files':'server-file-read',{id:instanceId,path:f.path})}>{f.name}{f.directory?'/':''}</button>)}</div>}
      {editor&&<form onSubmit={e=>{e.preventDefault();void send('server-file-write',{id:instanceId,path:editor.path,text:editor.text,expectedSha256:editor.sha256})}}><label>{editor.path}<textarea rows={10} maxLength={16000} value={editor.text} onChange={e=>setEditor({...editor,text:e.target.value})}/></label><p>{t("保存前会备份原文件；文件被其他操作修改时需要重新打开。")}</p><button className="button" disabled={localBusy||current.running||instanceBusy}>{t("保存文件")}</button></form>}
