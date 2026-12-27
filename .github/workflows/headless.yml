@@ -35,7 +35,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          docker run -d --name blocklink-agent --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp --tmpfs /data:uid=10001,gid=10001,size=3g blocklink-managed:ci
+          docker run -d --name blocklink-agent --read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp --tmpfs /data:exec,uid=10001,gid=10001,size=3g blocklink-managed:ci
           trap 'docker logs blocklink-agent --tail 10; docker rm -f blocklink-agent' EXIT
           mkdir -p snapshot/world/region
           printf 'level-name=world\nserver-port=25565\nonline-mode=true\n' > snapshot/server.properties
