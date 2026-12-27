@@ -1,3 +1,4 @@
+import {Wardrobe} from '../src/Wardrobe';
 import {Worlds} from '../src/Worlds';
 import {LobbyRoom} from '../src/Lobby';
 import {cleanReport} from '../src/Report';
@@ -24,6 +25,7 @@ mock.__TAURI_INTERNALS__={invoke:async (_:string,req:any)=>{
  if(req.action==='installed-mod-categories')return {entries:{}};
  if(req.action==='mod-labels')return {};
  if(req.action==='server-status')return {online:2,max:12,name:'1.21.1',ms:37,motd:'Test server'};
+ if(req.action==='wardrobe')return req.payload.action==='view'?{capes:[{id:'example',name:'Test',active:false}]}:{saved:true};
  if(req.action==='peer-invite')return {invitation:'blocklink-peer:demo'};
  if(req.action==='peer-revoke')return {revoked:true};
  if(req.action==='gallery-list')return {packs:req.payload.kind==='resourcepack'?[{file:'test.zip',disabled:false}]:[]};
@@ -38,7 +40,7 @@ function Preferences(){
  return <><LaunchOptions value={value} onChange={change} server={false}/><output>{JSON.stringify(value)}</output></>
 }
 function Auto(){const [value,set]=React.useState({});return <><Care value={value} update={set} server/><output>{JSON.stringify(value)}</output></>}
-mock.render=(jobs:any[]=[])=>root.render(mode==='copy'?<Worlds item={item} items={[item,{...item,instance:{...item.instance,instanceId:'b',name:'Forest'}}]} jobs={jobs} account={null} onPlay={()=>{}} onOpen={()=>{}} onError={e=>{throw Error(e)}}/>:mode==='invite'?<LobbyRoom id="a" configured={false} onRefresh={()=>{}}/>:mode==='care'?<Auto/>:mode==='mods'?<InstalledMods item={{...item,mods:[{modId:'iris',sha512:'sample',version:'1.0'}]}} busy={false} onRemove={()=>{}} onVersion={()=>{}} jobs={jobs}/>:mode==='favorites'?<Favorites disabled={false} join={v=>{mock.joined=v}}/>:mode==='discover'?<Discover item={item} jobs={jobs} refresh={async()=>{}} browse={()=>{}}/>:mode==='options'?<Preferences/>:mode==='worlds'
+mock.render=(jobs:any[]=[])=>root.render(mode==='skin'?<Wardrobe player="alex"/>:mode==='copy'?<Worlds item={item} items={[item,{...item,instance:{...item.instance,instanceId:'b',name:'Forest'}}]} jobs={jobs} account={null} onPlay={()=>{}} onOpen={()=>{}} onError={e=>{throw Error(e)}}/>:mode==='invite'?<LobbyRoom id="a" configured={false} onRefresh={()=>{}}/>:mode==='care'?<Auto/>:mode==='mods'?<InstalledMods item={{...item,mods:[{modId:'iris',sha512:'sample',version:'1.0'}]}} busy={false} onRemove={()=>{}} onVersion={()=>{}} jobs={jobs}/>:mode==='favorites'?<Favorites disabled={false} join={v=>{mock.joined=v}}/>:mode==='discover'?<Discover item={item} jobs={jobs} refresh={async()=>{}} browse={()=>{}}/>:mode==='options'?<Preferences/>:mode==='worlds'
  ? <WorldBackups item={item} jobs={jobs}/>
  : <TrashPanel item={mode==='restore'?undefined:item} jobs={jobs} onComplete={result=>{mock.outcome=result}}/>);
 mock.render();

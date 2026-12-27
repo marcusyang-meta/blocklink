@@ -17,6 +17,15 @@ try{
   return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
  };
  const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('skin');
+ await page.locator('summary').first().click();
+ await button('恢复默认皮肤').click();
+ assert.equal(await page.evaluate(()=>window.calls.length),0);
+ await button('取消').click();
+ await button('查看我的披风').click();
+ await button('穿戴 Test').click();
+ await button('隐藏 Test').waitFor();
+ assert.equal(await page.evaluate(()=>window.calls.at(-1).payload.action),'cape');
  await open('copy');
  await button('复制到…').click();
  await page.getByText('电脑或网盘文件夹').first().click();

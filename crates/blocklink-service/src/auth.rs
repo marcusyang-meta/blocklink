@@ -163,6 +163,7 @@ fn exchange(client_id: &str, ms: Value) -> Result<Value> {
     )
 }
 pub fn account(root: &Path) -> Result<Value> {
+    let _guard=CHANGES.lock().unwrap();
     let e = active_entry(root)?;
     let mut a: Value = serde_json::from_str(
         &e.get_password()

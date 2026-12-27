@@ -916,7 +916,7 @@ pub(super) fn labels(ws:&Workspace,i:&Instance)->Result<Value>{
     let path=ws.instance_dir(&i.instance_id)?.join("mod-labels.json");
     if path.exists(){read_json(&path)}else{Ok(json!({}))}
 }
-fn check_pins(before:&Lockfile,after:&Lockfile,prefs:&Value)->Result<()>{
+pub(super) fn check_pins(before:&Lockfile,after:&Lockfile,prefs:&Value)->Result<()>{
     for m in &before.mods{
         if prefs[m.mod_id.as_str()]["pinned"]==true &&
             !after.mods.iter().any(|n|n.mod_id==m.mod_id&&n.sha512==m.sha512){
