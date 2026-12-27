@@ -1,0 +1,78 @@
+name: Cross-runner network and public readiness
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/network-acceptance.yml', 'crates/blocklink-service/src/peer.rs']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check public endpoints without creating a room
+        run: |
+          python3 - <<'PY'
+          import urllib.request as u, json
+          for domain in ['blocklink.jyang.dev','blocklink-lobby.junjie-f33.workers.dev']:
+              try:
+                  root='https://'+domain
+                  with u.urlopen(root+'/health',timeout=15) as r: h=json.load(r)
+                  print(domain,'lobby',h.get('service')=='blocklink-lobby','TURN configured',h.get('turnConfigured') is True)
+                  with u.urlopen(root+'/invite/'+'0'*32,timeout=15) as r: print(domain,'desktop links',b'blocklink://' in r.read(65536))
+              except Exception as e: print(domain,'check unavailable',str(e)[:130])
+          PY
+  peer:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [host, guest]
+    env:
+      BLOCKLINK_TEST_ROLE: ${{ matrix.role }}
+      BLOCKLINK_TEST_TICKET: ${{ github.workspace }}/ticket.txt
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libssl-dev libdbus-1-dev pkg-config
+      - run: cargo test --locked -p blocklink-service --lib --no-run
+      - name: Host a temporary synthetic mod and loopback stream
+        if: matrix.role == 'host'
+        run: |
+          (set +e; timeout 540 cargo test --locked -p blocklink-service --lib peer::tests::two_host_acceptance -- --exact --ignored --nocapture; echo $? > host.exit) > host.log 2>&1 < /dev/null &
+          for i in {1..90}; do
+            if test -s ticket.txt; then exit 0; fi
+            if test -s host.exit; then break; fi
+            sleep 1
+          done
+          cat host.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: matrix.role == 'host'
+        with:
+          name: disposable-fixture-${{ github.run_attempt }}
+          path: ticket.txt
+          retention-days: 1
+      - name: Receive fixture from the other runner
+        if: matrix.role == 'guest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..100}; do
+            if gh run download "$GITHUB_RUN_ID" -n "disposable-fixture-$GITHUB_RUN_ATTEMPT" && test -s ticket.txt; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Join, verify file and stream, then check revocation
+        if: matrix.role == 'guest'
+        run: timeout 100 cargo test --locked -p blocklink-service --lib peer::tests::two_host_acceptance -- --exact --ignored --nocapture
+      - name: Verify host completed
+        if: matrix.role == 'host'
+        run: |
+          until test -s host.exit; do sleep 2; done
+          cat host.log
+          grep -q '1 passed' host.log
+          test "$(cat host.exit)" = 0
