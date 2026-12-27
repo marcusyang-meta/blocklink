@@ -17,3 +17,11 @@
 .launch-choices .button{flex:1 1 90px;justify-content:center;white-space:normal}
 .launch-choices .button[aria-pressed=true]{background:#345327;color:#f2ffe6;border-color:#9bcb76;box-shadow:inset 0 0 0 1px #9bcb76}
 .launch-choices .button:focus-visible{outline:2px solid #e0ffbd;outline-offset:2px}
+
+.discover-buttons{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin:12px 0}
+.discover-buttons input{flex:1 1 160px;min-width:0}
+.discovery-entry{display:grid;grid-template-columns:50px minmax(0,1fr) auto;align-items:center;padding:15px;gap:14px;margin:10px 0;overflow-wrap:anywhere}
+.discovery-entry img{width:48px;height:48px;border-radius:7px;object-fit:contain}
+.discovery-entry p{margin:4px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.discovery-entry small{display:block;opacity:.8}
+@media(max-width:850px){.discovery-entry{grid-template-columns:44px minmax(0,1fr)}.discovery-entry>:last-child{grid-column:2;justify-self:start}}

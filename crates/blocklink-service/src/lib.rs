@@ -21,6 +21,8 @@ mod preflight;
 mod shaders;
 mod auto_launch;
 mod home;
+mod gallery;
+mod servers;
 mod launch_options;
 mod transfers;
 mod packs;
@@ -387,6 +389,7 @@ impl Engine {
         let config = self.config(id);
         let server = config["server"] == true;
         match action {
+            "gallery-install" => gallery::install(self,&i,p,report),
             "shader-check" => {self.idle(id)?;anyhow::ensure!(!server,"服务器不加载光影");shaders::prepare(&self.ws,&i,field(p,"file")?,report)},
             "shader-apply" => {self.idle(id)?;shaders::apply(&self.ws,&i,field(p,"planId")?)},
             "shader-select" => {self.idle(id)?;shaders::select(&self.ws,&i,field(p,"file")?,p["enabled"]==true)},
@@ -616,7 +619,12 @@ impl Engine {
                     }
                     preflight::require_ready(&self.ws,&i,installed["major"].as_u64())?;
                     let mut args = game::launch_args(self.ws.root(), &i, &installed, &account)?;
-                    if let Some(invite) = config["lobbyInvitation"].as_str() {
+                    if p.get("quickWorld").is_some()||p.get("quickServer").is_some(){
+                        anyhow::ensure!(config["serverId"].as_str().unwrap_or("").is_empty() &&
+                            !["peerInvitation","lobbyInvitation","remoteInvitation"].iter().any(|k|config[*k].is_string()),
+                            "这个游戏已绑定其他服务器，请使用独立游戏");
+                        args.extend(servers::quick(self,&i,p)?);
+                    } else if let Some(invite) = config["lobbyInvitation"].as_str() {
                         let port = lobby::game_port(self, id, invite)?;
                         args.extend(game::multiplayer_args(&i.minecraft, port));
                     } else if let Some(invite) = config["peerInvitation"].as_str() {
@@ -835,6 +843,8 @@ impl Engine {
             }
             "status" => self.status(),
             "trash-list" => trash::list(self),
+            "server-status" => servers::status(field(&p,"address")?),
+            "gallery-search" => gallery::search(self,&p),
             "versions" => game::versions(),
             "loaders" => loader_versions(
                 p["loader"].as_str().unwrap_or("fabric"),
@@ -889,7 +899,7 @@ impl Engine {
             "lobby-create" | "offline-profile" | "remote-join" | "create" | "settings"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
             | "logout" | "install" | "configure" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
-            | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
+            | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
             | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
                 Ok(self.job(action.into(), p))
             }

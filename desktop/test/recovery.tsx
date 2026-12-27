@@ -1,3 +1,5 @@
+import {Discover} from '../src/Discover';
+import {Favorites} from '../src/Favorites';
 import {LaunchOptions} from '../src/LaunchOptions';
 import React from 'react';
 import {createRoot} from 'react-dom/client';
@@ -6,13 +8,16 @@ import {WorldBackups} from '../src/WorldBackups';
 import {setLocale} from '../src/i18n';
 setLocale('zh-CN');
 const root=createRoot(document.getElementById('root')!);
-const item={instance:{instanceId:'a',name:'山海'},config:{server:false},running:false};
+const item={instance:{instanceId:'a',name:'山海',minecraft:'1.21.1',loader:{kind:'fabric'}},config:{server:false},running:false};
 const mode=location.hash.slice(1);
 const calls:any[]=[];
 const mock=(window as any);
 mock.calls=calls;
 mock.__TAURI_INTERNALS__={invoke:async (_:string,req:any)=>{
  calls.push(req);
+ if(req.action==='server-status')return {online:2,max:12,name:'1.21.1',ms:37,motd:'Test server'};
+ if(req.action==='gallery-search')return {hits:[{project_id:'abc',title:'Example '+req.payload.kind,author:'Test'}],total_hits:1};
+ if(req.action==='world-list')return {worlds:[{name:'Test',folder:'saved',minecraft:'1.21.1'}]};
  if(req.action==='trash-list')return [{name:'山海',id:'a',minecraft:'1.21.1',deletedAt:1700000000}];
  if(req.action==='world-backups')return {items:[{name:'山海',folder:'world',minecraft:'1.21.1',id:'b',createdAt:1700000000,reason:'手动备份'}]};
  return {jobId:'j'};
@@ -21,7 +26,7 @@ function Preferences(){
  const [value,change]=React.useState({jvm:'',display:'default'});
  return <><LaunchOptions value={value} onChange={change} server={false}/><output>{JSON.stringify(value)}</output></>
 }
-mock.render=(jobs:any[]=[])=>root.render(mode==='options'?<Preferences/>:mode==='worlds'
+mock.render=(jobs:any[]=[])=>root.render(mode==='favorites'?<Favorites disabled={false} join={v=>{mock.joined=v}}/>:mode==='discover'?<Discover item={item} jobs={jobs} refresh={async()=>{}} browse={()=>{}}/>:mode==='options'?<Preferences/>:mode==='worlds'
  ? <WorldBackups item={item} jobs={jobs}/>
  : <TrashPanel item={mode==='restore'?undefined:item} jobs={jobs} onComplete={result=>{mock.outcome=result}}/>);
 mock.render();
