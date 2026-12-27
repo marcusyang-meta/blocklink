@@ -302,9 +302,39 @@ configure_and_register() {
   say "host registered: $HOST_ID (fingerprint: $FINGERPRINT)"
 }
 
+phase_crafty() {
+  say "testing Crafty-layout import using a stopped, real Java world"
+  local source_id snapshot imported rid result job_id
+  source_id="$(host_status | jq -er --argjson port "$GAME_PORT" '.snapshot.instances[] | select(.port==$port and .running==false) | .instance.instanceId')"
+  [[ "$source_id" =~ ^[0-9a-f-]{36}$ ]] || fail "missing source instance"
+  snapshot="$(mktemp -d "$WORK/crafty.XXXXXXXX")"
+  docker exec blocklink-agent tar -C "/data/instances/$source_id/game" -cf - world server.properties |
+    tar -C "$snapshot" -xf -
+  mkdir -p "$snapshot/config"
+  echo 'crafty-copy' >"$snapshot/config/acceptance.txt"
+  (cd "$snapshot" && sha256sum world/level.dat server.properties config/acceptance.txt) >"$WORK/before.sha256"
+  GAME_PORT=25602
+  python3 "$ROOT/scripts/crafty_import.py" "$snapshot" --minecraft 1.21.1 --loader vanilla \
+    --memory 2048 --port "$GAME_PORT" --apply >"$WORK/import.json"
+  imported="$(jq -er '.id' "$WORK/import.json")"
+  [ "$imported" != "$source_id" ] || fail "source reused"
+  (cd "$snapshot" && sha256sum -c "$WORK/before.sha256")
+  docker exec blocklink-agent grep -Fx crafty-copy "/data/instances/$imported/game/config/acceptance.txt"
+  rid="$(submit_command launch "$(jq -cn --arg id "$imported" '{id:$id,eula:true}')")"
+  result="$(wait_command "$rid" 180)"
+  job_id="$(jq -er '.jobId' <<<"$result")"
+  wait_agent_job "$job_id" 900 >/dev/null
+  wait_until "imported server SLP" 600 python3 "$ROOT/scripts/slp-ping.py" 127.0.0.1 "$GAME_PORT"
+  rid="$(submit_command stop "$(jq -cn --arg id "$imported" '{id:$id}')")"
+  wait_command "$rid" 300 >/dev/null
+  wait_until "imported server stopped" 180 instance_not_running
+  say "Crafty-layout import passed. Fedora SELinux and live Crafty still require a separate host."
+}
+
 main() {
   case "$PHASE" in deploy | instance | full) ;; *) fail "unknown phase: $PHASE" ;; esac
   preflight
+  python3 "$ROOT/scripts/test_crafty_import.py" -v
   build_service
   setup_keyring
   start_download_server
@@ -318,7 +348,7 @@ main() {
     phase_instance
   fi
   if [ "$PHASE" = "full" ]; then
-    say "Crafty/Fedora phases not yet implemented"
+    phase_crafty
   fi
   say "ACCEPTANCE PASSED (phase=$PHASE)"
 }

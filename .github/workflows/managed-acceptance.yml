@@ -11,6 +11,8 @@ on:
     paths:
       - 'scripts/managed-acceptance.sh'
       - 'scripts/slp-ping.py'
+      - 'scripts/crafty_import.py'
+      - 'scripts/test_crafty_import.py'
       - 'lobby/acceptance-server.mjs'
       - '.github/workflows/managed-acceptance.yml'
       - 'crates/blocklink-service/**'
@@ -37,7 +39,7 @@ jobs:
       - name: Run managed-host acceptance
         env:
           ACCEPTANCE_WORK: ${{ runner.temp }}/blocklink-acceptance
-        run: bash scripts/managed-acceptance.sh "${{ inputs.phase || 'instance' }}"
+        run: bash scripts/managed-acceptance.sh "${{ inputs.phase || 'full' }}"
       - name: Upload acceptance logs
         if: always()
         uses: actions/upload-artifact@v4
