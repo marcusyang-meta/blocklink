@@ -28,8 +28,7 @@ try{
  assert.equal(await page.evaluate(()=>window.calls.at(-1).payload.action),'cape');
  await open('copy');
  await button('复制到…').click();
- await page.getByText('电脑或网盘文件夹').first().click();
- await page.getByRole('option',{name:/Forest/}).click();
+ await page.getByRole('button',{name:/Forest/}).click();
  assert.ok(await button('创建世界副本').isDisabled());
  await page.getByLabel('我已核对版本，了解副本可能不兼容').check();
  await button('创建世界副本').click();
