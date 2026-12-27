@@ -839,6 +839,7 @@ impl Engine {
             "lobby-status" => Ok(lobby::status(self)),
             "lobby-configure" => lobby::configure(self, &p),
             "lobby-close" => lobby::close(self, field(&p, "id")?),
+            "friend-code"|"friend-add"|"friend-remove"|"friend-list"|"friend-dismiss"|"friend-check"|"friend-invite"=>peer::contacts::action(self,action,&p),
             "peer-invite" => {
                 let _gate = self.gate.lock().unwrap();
                 peer::invitation(self, &p)
@@ -989,7 +990,7 @@ pub fn serve(root: PathBuf) -> Result<()> {
     let peer_enabled = engine.settings.lock().unwrap()["instances"]
         .as_object()
         .is_some_and(|items| items.values().any(|c| c["peerEnabled"] == true));
-    if peer_enabled {
+    if peer_enabled || peer::contacts::active(&engine) {
         if let Err(e) = peer::ensure(&engine) {
             engine.jobs.lock().unwrap().push(json!({"id":"peer-start","action":"联机网络","status":"error","message":format!("{e:#}")}));
         }

@@ -17,6 +17,12 @@ try{
   return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
  };
  const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('friends');
+ await button('邀请一起玩').click();
+ assert.deepEqual(await called('friend-invite'),{id:'a',friend:'f'});
+ await button('查看邀请').click();
+ assert.equal(await page.evaluate(()=>window.review),'room');
+ assert.ok(!(await page.evaluate(()=>window.calls.some(x=>x.action==='remote-join'))));
  await open('bring');
  assert.ok(await button('先检查备份').isDisabled());
  await page.getByLabel('服务器上的备份文件夹').fill('/backups/game');
