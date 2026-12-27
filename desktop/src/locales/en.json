@@ -829,5 +829,19 @@
   "通过大厅分享链接": "Share a lobby link",
   "粘贴邀请码或房间链接": "Paste an invite code or room link",
   "只加入信任的朋友的房间。加入时会下载房主分享的模组和设置。": "Only join friends you trust. Joining downloads mods and settings shared by the host.",
-  "打开邀请文件": "Open invite file"
+  "打开邀请文件": "Open invite file",
+  "已复制，原世界保留。": "Copied. The original world is unchanged.",
+  "复制到…": "Copy to…",
+  "复制世界": "Copy world",
+  "每次都会新建副本，已有存档不会被替换。": "Each copy creates a new save. Existing worlds stay intact.",
+  "复制到哪里？": "Choose a destination",
+  "电脑或网盘文件夹": "Local or synced folder",
+  "请确认两边的模组一致。跨版本仅支持升级原版世界，首次进入时由游戏转换。": "Check that mods match. Only vanilla worlds can be copied to newer versions. Minecraft converts them on first play.",
+  "我已核对版本，了解副本可能不兼容": "I checked the versions and understand the copy may be incompatible",
+  "创建世界副本": "Create copy",
+  "可选已同步的网盘文件夹。在另一台电脑上用「从其他启动器导入」打开副本。": "You can use a synced folder. On another computer, choose Import from another launcher to open the copy.",
+  "选择文件夹并复制": "Choose folder and copy",
+  "沿用其他游戏的设置": "Use settings from another game",
+  "只复制窗口大小、显示模式和内存，保存后生效。": "Copies window size, display mode and memory when you save.",
+  "已套用 {0} 的设置": "Settings copied from {0}"
 }

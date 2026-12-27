@@ -17,6 +17,16 @@ try{
   return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
  };
  const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('copy');
+ await button('复制到…').click();
+ await page.getByText('电脑或网盘文件夹').first().click();
+ await page.getByRole('option',{name:/Forest/}).click();
+ assert.ok(await button('创建世界副本').isDisabled());
+ await page.getByLabel('我已核对版本，了解副本可能不兼容').check();
+ await button('创建世界副本').click();
+ assert.deepEqual(await called('world-copy'),{id:'a',folder:'saved',target:'b',upgrade:true});
+ await finish({action:'world-copy'});
+ await page.getByText('已复制，原世界保留。').waitFor();
  await open('invite');
  await button('生成邀请码').click();
  assert.deepEqual(await called('peer-invite'),{id:'a'});

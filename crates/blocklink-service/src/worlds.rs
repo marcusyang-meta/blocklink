@@ -635,6 +635,31 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn world_copy_never_overwrites_or_downgrades()->Result<()>{
+        let temp=tempfile::tempdir()?;
+        let e=Arc::new(Engine::new(&temp.path().join("app"))?);
+        let id=instance(&e,false,"1.21.1")?;
+        let source=e.ws.instance_dir(&id)?.join("game/saves/original");
+        fixture(&source)?;
+        let i=e.ws.instance(&id)?;
+        let report:game::Reporter=Arc::new(|_|{});
+        let target=instance(&e,false,"1.21.2")?;
+        let old=instance(&e,false,"1.20.5")?;
+        assert!(copy_out(&e,&i,&json!({"folder":"original","target":old,"upgrade":true}),&report).is_err());
+        let mut p=json!({"folder":"original","target":target});
+        assert!(copy_out(&e,&i,&p,&report).is_err());
+        p["upgrade"]=json!(true);
+        let r=copy_out(&e,&i,&p,&report)?;
+        assert!(e.ws.instance_dir(&target)?.join("game/saves").join(field(&r,"folder")?).join("level.dat").exists());
+        let external=json!({"folder":"original","directory":temp.path()});
+        let a=copy_out(&e,&i,&external,&report)?;
+        let b=copy_out(&e,&i,&external,&report)?;
+        assert_ne!(a["folder"],b["folder"]);
+        assert!(copy_out(&e,&i,&json!({"folder":"original","directory":source}),&report).is_err());
+        assert!(source.join("level.dat").exists());
+        Ok(())
+    }
+    #[test]
     fn backup_restore_and_duplicate_are_independent() -> Result<()> {
         let temp=tempfile::tempdir()?;
         let e=Arc::new(Engine::new(&temp.path().join("app"))?);
@@ -954,4 +979,50 @@ pub(super) fn checked_world(e:&Engine,i:&Instance,folder:&str)->Result<PathBuf>{
     safe_tree(&world.join("level.dat"))?;
     check_version(&world,i)?;
     Ok(world)
+}
+
+fn numeric_release(id:&str)->Option<(u32,u32,u32)>{
+    let mut it=id.split('.');
+    let a=it.next()?.parse().ok()?;
+    let b=it.next()?.parse().ok()?;
+    let c=it.next().unwrap_or("0").parse().ok()?;
+    it.next().is_none().then_some((a,b,c))
+}
+pub(super) fn copy_out(e:&Engine,i:&Instance,p:&Value,report:&game::Reporter)->Result<Value>{
+    e.idle(&i.instance_id)?;
+    let source=checked_world(e,i,field(p,"folder")?)?;
+    let _lock=source_lock(&source)?;
+    let dest=if let Some(id)=p["target"].as_str(){
+        ensure!(id!=i.instance_id&&e.config(id)["server"]!=true,"请选择另一个单人游戏");
+        e.idle(id)?;
+        let target=e.ws.instance(id)?;
+        if i.minecraft!=target.minecraft{
+            let from=numeric_release(&i.minecraft).context("快照仅支持相同版本")?;
+            let to=numeric_release(&target.minecraft).context("快照仅支持相同版本")?;
+            ensure!(p["upgrade"]==true&&to>from&&matches!(i.loader,Loader::Vanilla)&&matches!(target.loader,Loader::Vanilla),"跨版本复制只支持升级到更新的原版游戏");
+        }else{ensure!(json!(target.loader)==json!(i.loader),"请先准备相同的模组支持版本");}
+        let game=e.ws.instance_dir(id)?.join("game");
+        if !game.try_exists()?{fs::create_dir(&game)?}
+        safe_tree(&game)?;
+        let saves=game.join("saves");
+        if !saves.try_exists()?{fs::create_dir(&saves)?}
+        saves
+    }else{
+        let external=PathBuf::from(field(p,"directory")?);
+        ensure!(external.is_absolute(),"请选择备份文件夹");
+        safe_tree(&external)?;
+        let path=external.canonicalize()?;
+        ensure!(!path.starts_with(e.ws.root().canonicalize()?)&&!path.starts_with(source.canonicalize()?),"请选择游戏目录之外的文件夹");
+        path
+    };
+    safe_tree(&dest)?;
+    ensure!(dest.is_dir()&&!dest.canonicalize()?.starts_with(source.canonicalize()?),"不能复制到原存档内");
+    report("正在复制世界，原存档会保留".into());
+    let tmp=tempfile::Builder::new().prefix(".blocklink-").tempdir_in(&dest)?;
+    let stage=tmp.path().join("world");
+    copy_stable(&source,&stage)?;
+    check_version(&stage,i)?;
+    let folder=format!("Blocklink-{}-{}-{}",i.minecraft,auth::now(),uuid::Uuid::new_v4());
+    fs::rename(stage,dest.join(&folder))?;
+    Ok(json!({"folder":folder}))
 }

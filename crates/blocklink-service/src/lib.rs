@@ -761,6 +761,7 @@ impl Engine {
                     .write_all(format!("{command}\n").as_bytes())?;
                 Ok(json!({}))
             }
+            "world-copy" => worlds::copy_out(self,&i,p,&report),
             "world-backup" => {
                 let automatic=p["automatic"]==true;
                 let v=worlds::backup_all(self,id,if automatic{"自动备份"}else{"手动备份"},&report)?;
@@ -966,7 +967,7 @@ impl Engine {
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
             | "logout" | "install" | "configure" | "mod-organize" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
             | "gallery-toggle" | "gallery-install" | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
-            | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
+            | "world-copy" | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
                 Ok(self.job(action.into(), p))
             }
             _ => bail!("未知操作"),
