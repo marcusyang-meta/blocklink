@@ -17,6 +17,14 @@ try{
   return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
  };
  const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('invite');
+ await button('生成邀请码').click();
+ assert.deepEqual(await called('peer-invite'),{id:'a'});
+ await button('撤销邀请码').waitFor();
+ assert.equal(await page.locator('textarea').inputValue(),'blocklink-peer:demo');
+ await button('撤销邀请码').click();
+ assert.deepEqual(await called('peer-revoke'),{id:'a'});
+ await page.getByText('旧邀请码已失效').waitFor();
  await open('care');
  await page.locator('summary').first().click();
  await page.getByLabel('每天自动备份世界').check();
@@ -39,6 +47,10 @@ try{
  await page.getByText('Example shader').waitFor();
  await button('资源包').click();
  await page.getByText('Example resourcepack').waitFor();
+ await page.locator('summary').filter({hasText:'已下载'}).click();
+ await button('暂时停用').click();
+ assert.deepEqual(await called('gallery-toggle'),{id:'a',file:'test.zip',kind:'resourcepack',folder:'',restore:false});
+ await finish({action:'gallery-toggle',result:{file:'test.zip'}});
  await button('数据包').click();
  await page.getByText('Example datapack').waitFor();
  await button('安装').click();

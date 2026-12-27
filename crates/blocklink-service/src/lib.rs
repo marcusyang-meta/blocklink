@@ -46,6 +46,22 @@ use std::{
     time::Duration,
 };
 
+/// Validate a downloaded invitation without making a connection.
+pub fn invitation_url(value:&str)->Option<String>{
+    if value.len()>4096||value.trim().chars().any(|c|c.is_control()){return None}
+    let url=reqwest::Url::parse(value.trim()).ok()?;
+    if url.scheme()!="https"||url.query().is_some()||!url.username().is_empty()||url.password().is_some(){return None}
+    let (base,room,key)=lobby::parse(url.as_str()).ok()?;
+    Some(format!("{base}invite/{room}#{key}"))
+}
+#[test]
+fn downloaded_invite_is_only_a_room(){
+    let link=format!("https://example.com/invite/{}#{}","a".repeat(32),"b".repeat(64));
+    assert_eq!(invitation_url(&link),Some(link.clone()));
+    for bad in [link.replace("https:","file:"),link.replace("example.com","user@example.com"),link.replace("#","?a=b#"),link.replace("invite","other")]{
+        assert!(invitation_url(&bad).is_none())
+    }
+}
 pub fn default_root() -> PathBuf {
     directories::ProjectDirs::from("app", "Blocklink", "Blocklink")
         .expect("用户数据目录不可用")
