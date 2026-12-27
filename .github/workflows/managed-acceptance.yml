@@ -11,6 +11,8 @@ on:
     paths:
       - 'scripts/managed-acceptance.sh'
       - 'scripts/slp-ping.py'
+      - 'scripts/crafty_import.py'
+      - 'scripts/test_crafty_import.py'
       - 'lobby/acceptance-server.mjs'
       - '.github/workflows/managed-acceptance.yml'
       - 'crates/blocklink-service/**'
@@ -37,7 +39,21 @@ jobs:
       - name: Run managed-host acceptance
         env:
           ACCEPTANCE_WORK: ${{ runner.temp }}/blocklink-acceptance
-        run: bash scripts/managed-acceptance.sh "${{ inputs.phase || 'instance' }}"
+        run: bash scripts/managed-acceptance.sh "${{ inputs.phase || 'full' }}"
+      - name: Package the tested agent and migration tools
+        if: success() && (inputs.phase == 'full' || github.event_name == 'pull_request')
+        run: |
+          mkdir -p migration-kit/scripts
+          cp "${{ runner.temp }}/blocklink-acceptance/dl/"*/blocklink-service-linux-x86_64* migration-kit/
+          cp scripts/{crafty_import.py,test_crafty_import.py,slp-ping.py} migration-kit/scripts/
+          cp docs/CRAFTY-IMPORT.md migration-kit/
+          (cd migration-kit && sha256sum -c blocklink-service-linux-x86_64.sha256)
+      - uses: actions/upload-artifact@v4
+        if: success() && (inputs.phase == 'full' || github.event_name == 'pull_request')
+        with:
+          name: blocklink-migration-linux-x86_64
+          path: migration-kit/
+          if-no-files-found: error
       - name: Upload acceptance logs
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,30 @@
+name: Fedora Crafty VM
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/fedora-crafty.yml'
+      - 'scripts/fedora-vm.sh'
+      - 'scripts/fedora-guest.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fedora:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download previously accepted Blocklink build
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52034885071
+          name: blocklink-migration-linux-x86_64
+          path: kit
+      - name: Prepare the isolated guest
+        run: |
+          (cd kit && sha256sum -c blocklink-service-linux-x86_64.sha256)
+          sudo apt-get -qq update
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils acl cloud-image-utils
+          bash scripts/fedora-vm.sh
