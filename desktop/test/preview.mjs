@@ -31,6 +31,7 @@ try {
   console.log(lang,text.slice(0,550));
   assert.ok(text.includes(lang==='en'?'Pine Valley':'松林山谷'));
   if(lang==='en')assert.doesNotMatch(text,/[\u3400-\u9fff]/);
+  if(lang==='en')assert.ok(text.includes('3 games'));
   assert.deepEqual(errors,[]);
   await page.screenshot({path:'launcher-'+lang+'.png',animations:'disabled'});
   await page.close();
