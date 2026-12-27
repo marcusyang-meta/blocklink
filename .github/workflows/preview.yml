@@ -34,10 +34,6 @@ jobs:
           for locale in en zh-CN; do
             cwebp -q 82 -sharp_yuv "launcher-$locale.png" -o "launcher-$locale.webp"
             sha256sum "launcher-$locale.webp"
-            while IFS= read -r line; do
-              printf 'PREVIEW-%s:%s\n' "$locale" "$line"
-              sleep 0.06
-            done < <(base64 -w 2400 "launcher-$locale.webp")
           done
       - uses: actions/upload-artifact@v4
         with:

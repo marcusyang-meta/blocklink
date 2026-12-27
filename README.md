@@ -4,9 +4,9 @@
 
 [简体中文](README.zh-CN.md) · [Website](https://blocklink.jyang.dev/en/) · [Downloads](https://blocklink.jyang.dev/en/#download) · [Report a problem](https://github.com/marcusyang-meta/blocklink/issues/new/choose)
 
-![Blocklink game library](lobby/public/assets/launcher.png)
+![Blocklink game library](lobby/public/assets/launcher-en.webp)
 
-*Screenshot shows the Chinese interface; English is available in Launcher settings.*
+*Game library with sample worlds. [View the Chinese interface](lobby/public/assets/launcher-zh-CN.webp).*
 
 ## Play your way
 
