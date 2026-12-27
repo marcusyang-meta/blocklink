@@ -1,0 +1,57 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+const browser=await chromium.launch({executablePath:process.env.CHROME});
+try{
+ const page=await browser.newPage();
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.setDefaultTimeout(8000);
+ const open=async mode=>{
+  await page.goto('about:blank');
+  await page.goto('http://127.0.0.1:1420/test/recovery.html#'+mode);
+  await page.waitForFunction(()=>window.render!==undefined);
+ };
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const called=async action=>{
+  await page.waitForFunction(a=>window.calls.some(c=>c.action===a),action);
+  return page.evaluate(a=>window.calls.find(c=>c.action===a).payload,action);
+ };
+ const finish=job=>page.evaluate(job=>window.render([{id:'j',instanceId:'a',status:'done',...job}]),job);
+ await open('archive');
+ await button('移入回收站').click();
+ assert.deepEqual(await called('instance-delete'),{id:'a',name:'山海',permanent:false});
+ await finish({});
+ await page.waitForFunction(()=>window.outcome==='archived');
+ await open('delete');
+ await button('改为永久删除…').click();
+ const remove=button('永久删除，无法恢复');
+ assert.ok(await remove.isDisabled());
+ await page.locator('input').fill('wrong');
+ assert.ok(await remove.isDisabled());
+ await page.locator('input').fill('山海');
+ await remove.click();
+ assert.deepEqual(await called('instance-delete'),{id:'a',name:'山海',permanent:true});
+ await open('restore');
+ await page.getByRole('button',{name:/山海/}).click();
+ assert.deepEqual(await called('instance-restore'),{id:'a'});
+ await finish({});
+ await page.waitForFunction(()=>window.outcome==='restored');
+ await open('worlds');
+ await button('立即备份全部世界').click();
+ assert.deepEqual(await called('world-backup'),{id:'a'});
+ assert.ok(await button('立即备份全部世界').isDisabled());
+ await finish({action:'world-backup',result:{items:[{}]}});
+ await page.getByText('已备份 1 个世界').waitFor();
+ await open('worlds');
+ await button('恢复为新世界').click();
+ assert.deepEqual(await called('world-backup-restore'),{id:'a',backupId:'b'});
+ await finish({action:'world-backup-restore',result:{folder:'restored-123'}});
+ await page.getByText(/restored-123/).waitFor();
+ await open('worlds');
+ await button('立即备份全部世界').click();
+ await called('world-backup');
+ await finish({action:'world-backup',status:'error',message:'disk full'});
+ await page.getByRole('alert').getByText('disk full').waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('Recovery UI passed: archive, permanent confirmation, restore, backup, independent copy, failure');
+}finally{await browser.close()}

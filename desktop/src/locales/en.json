@@ -676,5 +676,21 @@
   "主机数据超过当前页面容量，部分结果未显示。": "Host data exceeds the current view capacity; some results are not displayed.",
   "当前预览支持 x86_64 Linux：Docker 或 systemd 部署。主机需要能连接 SSH，并能向外访问 HTTPS。": "This preview supports x86_64 Linux with Docker or systemd. SSH and outbound HTTPS are required.",
   "部署方式": "Deployment method",
-  "Docker 方式需要预先安装 Docker。数据独立持久保存，使用主机网络，不会接管现有 Crafty 存档。": "Docker must already be installed. Data is stored persistently in a separate directory. Uses host networking; existing Crafty worlds are not imported automatically."
+  "Docker 方式需要预先安装 Docker。数据独立持久保存，使用主机网络，不会接管现有 Crafty 存档。": "Docker must already be installed. Data is stored persistently in a separate directory. Uses host networking; existing Crafty worlds are not imported automatically.",
+  "任务未完成": "The task did not finish.",
+  "正在读取回收站…": "Loading the recycle bin…",
+  "移入回收站": "Move to recycle bin",
+  "保留所有存档、配置和备份，可从启动器设置中的回收站恢复。移入回收站不会释放磁盘空间。": "Keep saves, settings and backups. Restore them from the recycle bin in Launcher settings. This won’t free disk space.",
+  "正在移入回收站…": "Moving to recycle bin…",
+  "返回安全删除": "Go back to moving to the recycle bin",
+  "改为永久删除…": "Delete permanently instead…",
+  "已恢复到游戏库": "Restored to your library",
+  "已移入回收站": "Moved to recycle bin",
+  "查看共享模组的磁盘占用": "View storage used by shared mods",
+  "恢复已移除的游戏和服务器": "Restore removed games and servers",
+  "请先停止游戏或服务器，再备份或恢复世界。": "Stop the game or server before backing up or restoring worlds.",
+  "正在提交任务…": "Submitting task…",
+  "已恢复为独立世界，原世界保持不变。目录为 {0}": "Restored a separate world in {0}. Your original world is unchanged.",
+  "已备份 {0} 个世界": "Worlds backed up: {0}",
+  "没有可备份的世界。": "There are no worlds to back up."
 }

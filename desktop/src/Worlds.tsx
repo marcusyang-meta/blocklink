@@ -9,7 +9,7 @@ export function Worlds({item,account,jobs,onError,onOpen}:{item:Json;account:Jso
  const id=item.instance.instanceId;
  const [worlds,setWorlds]=useState<Json[]>([]),[warnings,setWarnings]=useState<string[]>([]),[candidates,setCandidates]=useState<Json[]>([]),[dialog,setDialog]=useState(''),[form,setForm]=useState<Json>({}),[busy,setBusy]=useState(false),[job,setJob]=useState<string|null>(null),[message,setMessage]=useState('');
  const refresh=()=>api('world-list',{id}).then(r=>{setWorlds(r.worlds);setWarnings(r.warnings)}).catch(e=>onError(String(e)));
- useEffect(()=>{void refresh()},[id,item.running,jobs.filter(j=>j.status==='done').length]);
+ useEffect(()=>{void refresh()},[id,item.running,jobs.filter(j=>j.status==='done'&&j.instanceId===id).map(j=>j.id).join(',')]);
  useEffect(()=>{const j=jobs.find(j=>j.id===job);if(!j)return;setMessage(j.message);if(j.status==='done'){setJob(null);void refresh();if(j.result?.deployed)onOpen(j.result.id)}else if(j.status==='error')setJob(null)},[jobs,job]);
  const locked=busy||item.running||jobs.some(j=>['queued','running'].includes(j.status));
  const submit=async(action:string,payload:Json)=>{setBusy(true);try{const r=await api(action,{id,...payload});setJob(r.jobId);setDialog('')}catch(e){onError(String(e))}finally{setBusy(false)}};
