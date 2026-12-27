@@ -21,6 +21,7 @@ export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if (['GET','HEAD'].includes(request.method) && ['/','/en','/en/'].includes(url.pathname)) return islandPage(request);
       if (url.pathname==='/updates/latest.json' && request.method==='GET') return latestUpdate(request,env);
       if (url.pathname === '/health') return json({service: 'blocklink-lobby', version: 1, turnConfigured: !!(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN)});
       if ((request.method === 'GET' || request.method === 'HEAD') && (['/', '/privacy', '/en', '/en/', '/en/privacy', '/updates/latest.json'].includes(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/downloads/'))) {
@@ -35,7 +36,7 @@ export default {
         if(url.pathname==='/updates/latest.json') response.headers.set('Cache-Control','public, max-age=300');
         return response;
       }
-      if (request.method === 'GET' && /^\/invite\/[a-f0-9]{32}$/.test(url.pathname)) return invitePage();
+      if (request.method === 'GET' && /^\/invite\/[a-f0-9]{32}$/.test(url.pathname)) return islandPage(request,true);
       if (url.pathname === '/api/rooms' && request.method === 'POST') {
         if (!env.LOBBY_HOST_KEY || await digest(bearer(request)) !== await digest(env.LOBBY_HOST_KEY)) return json({error: '开房凭据无效'}, 401);
         const input = metadata(await body(request));
@@ -244,8 +245,109 @@ export class Room {
   }
 }
 
-function invitePage() {
-  return new Response(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>加入 Blocklink 房间</title><style>body{background:#f2f0e7;color:#243a30;font:18px system-ui;max-width:560px;margin:15vh auto;padding:24px}h1{font-size:40px}p{line-height:1.8}button{margin:4px;font:inherit;background:#315b42;color:white;border:0;border-radius:10px;padding:14px 24px;cursor:pointer}small{display:block;margin-top:28px;color:#667469}</style><h1>一起进入方块世界</h1><p>打开 Blocklink 查看邀请，确认后才会加入。没有自动打开？复制链接或下载邀请文件。</p><button id="launch">打开 Blocklink</button><button id="save">下载邀请文件</button><button id="copy">复制邀请链接</button><p id="status" role="status"></p><small>房主需要保持电脑与 Blocklink 后台在线。请仅向信任的朋友分享邀请。</small><script>document.getElementById('launch').onclick=()=>{const status=document.getElementById('status');if(location.protocol!=='https:'||!/^#[a-f0-9]{64}$/i.test(location.hash)){status.textContent='请向房主索取完整的安全邀请链接。';return}status.textContent='若未打开，请在启动器的「加入朋友」中允许从网页打开邀请，或粘贴邀请链接。';location.assign('blocklink://'+location.host+location.pathname+location.hash)};document.getElementById('save').onclick=()=>{const status=document.getElementById('status');if(!/^#[a-f0-9]{64}$/i.test(location.hash)){status.textContent='邀请不完整，请向房主索取新链接。';return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([location.origin+location.pathname+location.hash],{type:'application/x-blocklink-invitation'}));a.download='Minecraft.blocklink';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);status.textContent='如果没有自动打开，请在 Blocklink 的「加入朋友」里选择「打开邀请文件」。'};document.getElementById('copy').onclick=async()=>{try{if(!location.hash)throw Error();await navigator.clipboard.writeText(location.href);document.getElementById('status').textContent='已复制，请在 Blocklink 的「加入房间」中粘贴。'}catch{document.getElementById('status').textContent='请复制浏览器地址栏中的完整邀请链接。'}};</script></html>`, {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"}});
+function islandPage(request,invite=false){
+ const en=!invite&&new URL(request.url).pathname.startsWith('/en'),t=(a,b)=>en?b:a;
+ const git='https://github.com/marcusyang-meta/blocklink',release=git+'/releases/download/v0.1.3-preview.1/Blocklink-';
+ const logo='<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#15554c" d="M1 9 15 16V31L1 24Z"/><path fill="#112f38" d="m17 16 14-7v15l-14 7z"/><path fill="#17806a" d="m2 7 14-7 14 7-14 7z"/><path fill="#ffcf60" d="m11 7 5-2.5 5 2.5-5 2.5z"/></svg>';
+ const arrow='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 2v13M6 10l6 6 6-6M3 16v5h18v-5"/></svg>';
+ const html=`<!doctype html><html lang="${t('zh-CN','en')}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${invite?'加入朋友的世界':t('Blocklink · Minecraft Java 版启动器','Blocklink · Minecraft Java Edition launcher')}</title><style>*{box-sizing:border-box}body{margin:0;background:#102d33;color:#f6f8eb;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif}a,button{color:inherit;text-decoration:none;font:inherit;cursor:pointer}button{background:none;border:none;padding:0}a:hover,button:hover{text-decoration:underline;text-underline-offset:5px}a:focus-visible,button:focus-visible{outline:3px solid #ff9747;outline-offset:6px}h1,h2,h3,p{margin:0}header{color:#112f38;position:relative;isolation:isolate;min-height:clamp(620px,52vw,900px);display:flex;flex-direction:column}canvas,.veil{position:absolute;inset:0;width:100%;height:100%;z-index:-2;image-rendering:pixelated}.veil{z-index:-1;background:linear-gradient(90deg,#deeffaaf,transparent 67%),radial-gradient(ellipse 56% 63% at 20% 46%,#e1f5fc 5%,#d7effad9 43%,transparent 80%),linear-gradient(transparent 86%,#102d33)}.wrap,nav,footer{width:min(86%,1260px);margin:auto}nav,footer,.row,.brand{display:flex;align-items:center;gap:26px}nav{padding:27px 0;font-weight:650;margin:0 auto;font-size:15px}.brand{margin-right:auto;gap:9px;font:900 26px/1 Arial,sans-serif;letter-spacing:-1.3px}.brand svg{width:34px;height:34px}.hero{padding:52px 0 115px}.eyebrow{font-size:12px;letter-spacing:2px;text-transform:uppercase;font-weight:800;display:flex;align-items:center;gap:10px}.eyebrow:before{content:'';width:10px;height:10px;background:#f98436;box-shadow:3px 3px #fbb967}h1{font-size:clamp(52px,5.75vw,92px);line-height:1.11;letter-spacing:-.065em;font-weight:900;margin:21px 0}h1 span{color:#10645d}.hero p{font-size:clamp(16px,1.28vw,21px);max-width:27em;font-weight:500}.row{flex-wrap:wrap;gap:18px;margin:28px 0 14px;font-weight:700}.cta{display:inline-flex;align-items:center;gap:14px;justify-content:center;border-radius:9px;padding:15px 24px;background:#123a3c;color:white;font-weight:750;box-shadow:0 5px 0 #081f29;transition:transform .18s}.cta:hover{transform:translateY(-3px);text-decoration:none;background:#17524f}.cta svg{width:20px;height:20px}.light{background:#ffce62;color:#122e33;box-shadow:0 5px #bd7929}.light:hover{background:#ffdb8c}.hero small{font-weight:600}.active{background:#ffffff63;padding:6px 15px;border-radius:30px}section{padding:78px 0}h2{font-size:clamp(29px,3.8vw,56px);letter-spacing:-.045em;line-height:1.2;margin-bottom:24px}.columns{display:grid;grid-template-columns:38% 56%;gap:6%;align-items:center}article{border-top:1px solid #ffffff30;padding:20px 0}h3{font-size:20px;margin-bottom:6px}article p,section p,footer{color:#bed3ce}img{display:block;width:100%;border-radius:13px;border:6px solid #46706a;box-shadow:0 22px 42px #001a2344}#download{border-top:1px solid #ffffff32}#download a:not(.cta),footer a{color:#ffda88}footer{padding:30px 0;border-top:1px solid #ffffff32;font-size:14px;flex-wrap:wrap}footer span{margin-right:auto}.invite{min-height:100svh}.invite h1{font-size:clamp(42px,5vw,78px)}#status{font-size:15px;min-height:52px;max-width:28em;margin-top:13px;font-weight:650}#save{font-size:14px;text-decoration:underline}.invite .hero{padding-bottom:60px}
+@media(max-width:980px){.wrap,nav,footer{width:90%}.hero p{max-width:48%}.columns{grid-template-columns:1fr;gap:22px}section{padding:50px 0}.veil{background:radial-gradient(ellipse 68% 68% at 14% 46%,#e1f5fc 5%,#d7effae8 49%,transparent 85%),linear-gradient(transparent 80%,#102d33)}nav{gap:15px}}
+@media(max-width:760px){header,.invite{min-height:0;background:#bfe4f5}canvas{inset:auto 0 0;height:clamp(370px,95vw,560px)}.veil{inset:auto 0 0;height:clamp(370px,95vw,560px);background:linear-gradient(#bfe4f5,transparent 31%,transparent 90%,#102d33)}nav{padding:20px 0;font-size:14px}.brand{font-size:22px}.brand svg{width:28px}.hide{display:none}.hero,.invite .hero{padding:28px 0 clamp(280px,73vw,420px)}h1,.invite h1{font-size:clamp(42px,11vw,60px);margin:16px 0}.hero p,#status{max-width:100%}.hero .row{gap:16px;margin-top:22px;font-size:15px}.cta{padding:13px 16px}.eyebrow{font-size:10px}footer{gap:16px}footer span{width:100%}.active{padding:5px 10px}.hero small{font-size:12px}#status{min-height:0}.row{gap:15px}}</style><body><header class="${invite?'invite':''}"><canvas aria-hidden="true"></canvas><div class="veil"></div><nav><a class="brand" href="${t('/','/en/')}">${logo}Blocklink</a>${invite?'<a href="/#download">下载启动器 ↓</a>':`<a class="hide" href="#preview">${t('启动器','Launcher')}</a><a class="hide" href="#friends">${t('一起玩','Multiplayer')}</a><a href="#download">${t('下载','Download')}</a><a id="lang" class="active" href="${t('/en/','/')}">${t('EN','中文')}</a>`}</nav>
+ <div class="hero wrap"><div class="eyebrow">${invite?'Blocklink · 多人联机':t('Minecraft Java 版启动器','Minecraft Java Edition launcher')}</div>
+ ${invite?`<h1>朋友邀请你<br><span>一起玩。</span></h1><p>打开启动器查看房间和模组，确认后再加入。</p><div class="row"><button id="launch" class="cta">打开 Blocklink ↗</button><button id="copy">复制邀请链接</button></div><button id="save">下载邀请文件</button><p id="status" role="status">请只打开来自可信朋友的邀请。</p>`:`
+ <h1>${t('你的世界，<br><span>一起开玩。</span>','Your world.<br><span>Better together.</span>')}</h1><p>${t('装整合包、导入旧存档，或邀请朋友一起建造。<br>Blocklink 会自动准备游戏和 Java。','Install a modpack, bring a favorite save or invite friends. Blocklink sets up the game and Java for you.')}</p>
+ <div class="row"><a id="primary" class="cta" href="/downloads/Blocklink.exe">${arrow}<span id="label">${t('下载 Windows 版','Get for Windows')}</span></a><a href="#preview">${t('看看界面','See the launcher')} ↓</a></div><small>${t('开发预览版','Preview build')} · <a href="#download">Windows / macOS / Linux</a></small>`}
+ </div></header>${invite?'':`<main class="wrap"><section id="preview" class="columns"><div id="play"><h2>${t('打开就能找到<br>上次玩的世界。','Pick up where<br>you left off.')}</h2>
+ ${[[t('换个玩法','Try a modpack'),t('浏览 Modrinth 整合包，或导入朋友发来的 .mrpack 文件。','Explore Modrinth packs or import a friend’s .mrpack file.')],[t('带上旧存档','Bring your saves'),t('在「世界与存档」里选择原来的世界文件夹，导入一份独立副本。','Import a copy of an existing world from Worlds & saves.')],[t('邀请朋友','Invite friends'),t('在自己的电脑上开服，把房间链接发给朋友。游玩时房主需要保持在线。','Host a server on your computer and send the room link to friends. Stay online while they play.')]].map(([a,b],i)=>`<article ${i===2?'id="friends"':''}><h3>${a}</h3><p>${b}</p></article>`).join('')}</div><a href="/assets/launcher.png"><img loading="lazy" src="/assets/launcher.png" alt="${t('Blocklink 游戏与模组管理界面','Blocklink game and mod library')}"></a></section>
+ <section id="download"><h2>${t('下载 Blocklink','Get Blocklink')}</h2><p>${t('Windows 10 / 11 需要 WebView2。预览版未签名，macOS 尚未公证。微软登录仍在审核中。','Windows 10 / 11 requires WebView2. Previews are unsigned and not notarized. Microsoft sign-in is pending review.')}</p>
+ <div class="row"><a class="cta light" href="/downloads/Blocklink.exe">${arrow} Windows x64</a><a href="${release}macOS-Apple-Silicon.zip">macOS · Apple Silicon ↓</a><a href="${release}macOS-Intel.zip">macOS · Intel ↓</a><a href="${release}Linux-x64.zip">Linux · x64 ↓</a></div>
+ <div class="row"><a href="/downloads/Blocklink-Windows.zip">${t('Windows 完整压缩包','Windows ZIP')}</a><a href="/downloads/SHA256SUMS.txt">${t('文件校验值','Checksums')}</a><a href="${git}/releases">${t('所有版本','All releases')} ↗</a></div></section></main><footer id="help"><span>${t('独立启动器，与 Mojang 和微软无隶属关系。','Independent launcher. Not affiliated with Mojang or Microsoft.')}</span><a href="${git}/blob/main/docs/GETTING-STARTED${t('.zh-CN','')}.md">${t('使用指南','Guide')}</a><a href="${t('/privacy','/en/privacy')}">${t('隐私','Privacy')}</a><a href="${git}/issues/new/choose">${t('反馈','Feedback')}</a><a href="${git}">GitHub ↗</a></footer>`}
+ <script>(function actions(){
+ const id=k=>document.getElementById(k),loc=location;
+ if(!id('launch')){
+ const language=id('lang');language.onclick=()=>{language.hash=loc.hash};
+ const primary=id('primary'),os=navigator.platform||'';
+ if(/Mac|Linux/.test(os)||/Android|iPhone|iPad/.test(navigator.userAgent)){primary.href='#download';id('label').textContent=document.documentElement.lang==='en'?'Choose download':'选择下载版本'}
+ return
+ }
+ const note=t=>id('status').textContent=t;
+ function valid(){if(loc.protocol==='https:'&&/^#[a-f0-9]{64}$/i.test(loc.hash))return true;note('链接不完整，请让房主重新发送完整邀请。');return false}
+ const link=()=>loc.origin+loc.pathname+loc.hash;
+ id('launch').onclick=()=>{if(!valid())return;note('没有打开？复制邀请链接，在启动器的「加入朋友」中粘贴。');loc.assign('blocklink://'+loc.host+loc.pathname+loc.hash)};
+ id('copy').onclick=async()=>{if(!valid())return;try{await navigator.clipboard.writeText(link());note('已复制。打开 Blocklink，在「加入朋友」中粘贴。')}catch{note('请复制地址栏里的完整邀请链接。')}};
+ id('save').onclick=()=>{if(!valid())return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([link()],{type:'application/x-blocklink-invitation'}));a.download='Minecraft.blocklink';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);note('在启动器的「加入朋友」里选择「打开邀请文件」。')};
+})();(function landscape(){
+ const c=document.querySelector('canvas'),g=c.getContext('2d');
+ function draw(){
+ const w=c.width=Math.max(320,Math.round(300*c.clientWidth/c.clientHeight)),h=c.height=300;
+ let seed=617,R=()=>((seed=seed*16807%2147483647)/2147483647);
+ const box=(x,y,a,b,color)=>{g.fillStyle=color;g.fillRect(Math.floor(x),Math.floor(y),Math.ceil(a),Math.ceil(b))};
+ const grad=(a,b,colors)=>{let f=g.createLinearGradient(0,a,0,b);colors.forEach((v,i)=>f.addColorStop(i/(colors.length-1),v));return f};
+ const mobile=w<390, X=Math.floor(w*(mobile?.68:.76)),Y=mobile?222:189;
+ box(0,0,w,h,grad(0,220,['#82c6ed','#bddff3','#ffedc3']));
+ function cloud(x,y,s){
+ for(let [a,b,u,v] of [[-31,0,69,3],[-22,-3,49,5],[-14,-7,26,7],[-9,-10,13,5],[10,-5,9,5],[42,1,7,2]])box(x+a*s,y+b*s,u*s,v*s,'#fffbe8');
+ }
+ let sun=X-52;
+ for(let j=-26;j<=26;j++){let a=Math.sqrt(690-j*j);box(sun-a,Y-86+j,2*a,1,'#fff9cd')}
+ cloud(X+12,Y-95,1.1);cloud(X-106,Y-69,1.2);cloud(w-18,53,.85);cloud(28,62,.95);
+ for(let k=0;k<5;k++){let x=X-95+R()*56,y=Y-129+R()*31;for(let i=-3;i<=3;i++)box(x+i,y-Math.abs(i)*.58,1,1,'#426779')}
+ function pine(x,y,s,a,b,t){
+ box(x-s,y-s*39,2*s,s*40,t);
+ for(let j=0;j<5;j++){
+  let top=y-(46-j*6)*s;
+  for(let i=0;i<8;i++){
+   let r=(1+i*(.55+j*.21))*s;
+   box(x-r,top+2*i*s,r*2,s*2,i>5?b:a);
+   box(x,top+2*i*s,r,2*s,b);
+   if(i%2===0)box(x-r-s,top+2*i*s,s*2,s,a);
+  }
+ }
+ }
+ for(let k=0;k<3;k++){
+ let col=['#99bdd0','#6b9cb5','#417e91'][k],z=0;
+ for(let x=0;x<w;x++){
+ z=z*.93+R()*2-1;
+ let t=x+k*128-X,peak=Math.abs(Math.sin(t*.016))**.75;
+ let y=Y+12+k*14-peak*(66-k*12)+13*Math.sin(t*.039)+z;
+ box(x,y,1,295-y,col);
+ if(k===0&&y<Y-48+Math.sin(x*.27)*4)box(x,y,1,(Y-47-y)*.68+R()*4,'#e7f1eb');
+ if(k>0&&x%3===0)pine(x,y+4,.08+R()*.26,col,col,col)
+ }}
+ let lake=Y+17;box(0,lake,w,h-lake,grad(lake,h,['#89c6ca','#4188a4','#224e69']));
+ for(let i=0;i<w*2;i++){let y=lake+R()*92;box(R()*w,y,2+R()*12,1,R()>.45?'#fff6cf54':'#11446439');box(sun+(R()-.5)*(y-lake+14),y,1+R()*8,1,'#ffebb983')}
+ for(let x=w;x>0;x-=3){let y=Y+38+Math.sin(x*.045)*11;if(x>X-34||x<X-159){box(x,y,4,88,'#215665');pine(x,y+3,.35+R()*.93,'#286268','#194b58','#344559')}}
+ for(let x=X-70;x<w;x+=5){
+ let off=x-X,top=Y+Math.max(0,Math.ceil((-off-39)/7))*4+(off>60?Math.floor((off-60)/13)*2:0);
+ box(x,top,5,130,'#193548');
+ for(let j=0;j<17;j++)box(x,top+j*7,5,7,['#284758','#345361','#1d394e','#253d54'][Math.floor(R()*4)]);
+ box(x,top,5,7+R()*4,'#548346');box(x,top-2,5,4,'#96b94c');box(x,top-3,5,2,'#e3db73');
+ if(off<-31||off>30)box(x+R()*4,top-4-R()*3,1,4,'#c6dc66');
+ }
+ for(let i=0;i<18;i++){let x=X-58+i;box(x,Y+9,1,105,['#7fdaed','#388eb5','#50bad5','#cdf9ee'][i%4]);for(let j=0;j<4;j++)box(x,Y+10+R()*90,1,3+R()*8,'#defdfc80')}
+ for(let j=0;j<3;j++)box(X-58+j*4,Y+7-j*3,10,4,'#c9f5f1');
+ for(let i=0;i<8;i++)pine(X+40+i*11,Y-3,.9+R()*1.27,'#266355','#16474a','#553e34');
+ pine(X-36,Y-4,1.2,'#3d8060','#1e5650','#513932');
+ pine(X+33,Y-4,1.7,'#307660','#174953','#563935');
+ const b=(x,y,a,h,col)=>box(X+x,Y+y,a,h,col);
+ b(-26,-31,56,27,'#623b34');b(-24,-31,30,26,'#b66239');
+ for(let i=0;i<7;i++){b(-24,-7-i*4,30,1,'#87442e');b(7,-7-i*4,21,1,'#472c30')}
+ for(let x of [-26,4,28])b(x,-32,3,29,'#4c3030');
+ b(15,-54,7,22,'#7d4840');b(14,-54,9,3,'#53343a');
+ for(let i=0;i<4;i++)b(17+i*3,-60-i*6,5+i,4+i,'#fff9e69c');
+ for(let i=0;i<=13;i++){
+ let dx=i*2;b(-10-dx,-58+i*2,dx*2+1,3,'#98503a');b(-10+dx,-58+i*2,24,3,i%2?'#903d32':'#b14e32');b(-11-dx,-59+i*2,5,3,'#ffbb61');b(-10+dx,-59+i*2,5,3,'#f48441');b(-10-dx,-56+i*2,3,2,'#533039')
+ }
+ b(13,-31,29,3,'#502a32');b(-39,-31,8,3,'#502a32');b(-15,-21,9,17,'#4a2b29');b(-13,-19,5,15,'#894634');b(-10,-12,1,2,'#ffda79');
+ for(let [x,y] of [[-14,-41],[-24,-20],[-4,-20],[14,-21]]){b(x-1,y-1,9,11,'#4a2b2f');b(x,y,7,8,'#ffba44');b(x,y,7,3,'#fff393');b(x+3,y,1,9,'#954533');b(x,y+4,7,1,'#994a32')}
+ for(let i=0;i<3;i++)b(-17-i,-5+i*2,13+2*i,2,'#d68947');
+ for(let i=0;i<45;i++){let x=R()*100-39;if(Math.abs(x+10)>10)b(x,-5-R()*4,2,2,R()>.5?'#fff19c':'#ff8859')}
+ for(let i=0;i<24;i++){let x=R()*w;pine(x,329,Math.max(.2,Math.min(1.7,(Math.abs(x-w*.52)/w)*3.6))*R()+.25,'#133d42','#103139','#102936')}
+ pine(w-7,307,3.25,'#133e40','#0f3439','#102c34');pine(4,313,2.4,'#17414b','#12333f','#132439');
+ }
+ draw();let timer;window.addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(draw,90)})
+})();</script></body></html>`;
+ return new Response(request.method==='HEAD'?null:html,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}})
 }
 
 // Management identities are separate from multiplayer invitations.
