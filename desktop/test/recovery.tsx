@@ -1,3 +1,4 @@
+import {LaunchOptions} from '../src/LaunchOptions';
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {TrashPanel} from '../src/Trash';
@@ -16,7 +17,11 @@ mock.__TAURI_INTERNALS__={invoke:async (_:string,req:any)=>{
  if(req.action==='world-backups')return {items:[{name:'山海',folder:'world',minecraft:'1.21.1',id:'b',createdAt:1700000000,reason:'手动备份'}]};
  return {jobId:'j'};
 }};
-mock.render=(jobs:any[]=[])=>root.render(mode==='worlds'
+function Preferences(){
+ const [value,change]=React.useState({jvm:'',display:'default'});
+ return <><LaunchOptions value={value} onChange={change} server={false}/><output>{JSON.stringify(value)}</output></>
+}
+mock.render=(jobs:any[]=[])=>root.render(mode==='options'?<Preferences/>:mode==='worlds'
  ? <WorldBackups item={item} jobs={jobs}/>
  : <TrashPanel item={mode==='restore'?undefined:item} jobs={jobs} onComplete={result=>{mock.outcome=result}}/>);
 mock.render();

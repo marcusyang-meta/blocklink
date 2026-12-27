@@ -21,6 +21,7 @@ mod preflight;
 mod shaders;
 mod auto_launch;
 mod home;
+mod launch_options;
 mod transfers;
 mod packs;
 mod content;
@@ -304,7 +305,7 @@ impl Engine {
         if action=="content-resolve" {return content::resolve(self,field(p,"id")?);}
         if action=="pack-export" {return packs::export(self,p,report);}
         if ["pack-install","pack-import"].contains(&action){return packs::install(self,p,report);}
-        if action == "create" {
+        if action == "create" || action == "instance-import" {
             if p["server"] == true && !(1024..=65535).contains(&p["port"].as_u64().unwrap_or(25565))
             {
                 bail!("端口范围为 1024–65535")
@@ -340,6 +341,9 @@ impl Engine {
             let i: Instance = serde_json::from_value(
                 json!({"schemaVersion":1,"instanceId":id,"name":field(p,"name")?,"minecraft":version,"loader":loader,"runtime":{"java":"auto","memoryMiB":p["memory"].as_u64().unwrap_or(4096)},"storage":{"linkMode":"auto"},"mods":[]}),
             )?;
+            if action == "instance-import" {
+                return worlds::migrate(self,&i,p,&report);
+            }
             self.ws.create_instance(&i)?;
             let server = p["server"] == true;
             self.settings.lock().unwrap()["instances"][&id] = json!({"server":server,"port":p["port"].as_u64().unwrap_or(25565),"javaPath":"","serverId":""});
@@ -423,6 +427,9 @@ impl Engine {
                 {
                     let mut s = self.settings.lock().unwrap();
                     let c = &mut s["instances"][id];
+                    if let Some(options) = p.get("launchOptions") {
+                        c["launchOptions"] = launch_options::validate(options,server)?;
+                    }
                     c["port"] = json!(port);
                     c["javaPath"] = json!(p["javaPath"].as_str().unwrap_or(""));
                     c["serverId"] = json!(binding);
@@ -546,7 +553,7 @@ impl Engine {
                 )?;
                 if !wait_for_sync {preflight::require_ready(&self.ws,&i,installed["major"].as_u64())?;}
                 fs::create_dir_all(dir.join("game"))?;
-                let args = if server {
+                let mut args = if server {
                     let port = config["port"].as_u64().unwrap_or(25565);
                     if self.children.lock().unwrap().keys().any(|other| {
                         other != id
@@ -624,6 +631,7 @@ impl Engine {
                     }
                     args
                 };
+                launch_options::apply(&mut args, &config, server)?;
                 let log = fs::OpenOptions::new()
                     .create(true)
                     .truncate(true)
@@ -701,7 +709,7 @@ impl Engine {
                 let lock = mods::lock(&self.ws, &i)?;
                 mods::apply(&self.ws, &new, &lock)?;
                 self.settings.lock().unwrap()["instances"][&new.instance_id] =
-                    json!({"server":server,"port":25565,"javaPath":"","serverId":"","onlineMode":config["onlineMode"],"worldFolder":config["worldFolder"],"deploymentStatus":"preparing"});
+                    json!({"server":server,"port":25565,"javaPath":"","serverId":"","launchOptions":config["launchOptions"],"onlineMode":config["onlineMode"],"worldFolder":config["worldFolder"],"deploymentStatus":"preparing"});
                 self.save_settings()?;
                 if p["includeWorlds"] == true {worlds::copy_content(self,id,&new.instance_id,&report)?;}
                 self.settings.lock().unwrap()["instances"][&new.instance_id]["deploymentStatus"]=json!("ready");
@@ -881,7 +889,7 @@ impl Engine {
             "lobby-create" | "offline-profile" | "remote-join" | "create" | "settings"
             | "shader-check" | "shader-apply" | "shader-select" | "shader-restore"
             | "logout" | "install" | "configure" | "mod-add" | "mod-local" | "mod-remove" | "mod-compatibility-check" | "mod-update-check" | "mod-update-apply" | "mod-update-restore" | "mod-toggle"
-            | "verify" | "sync" | "publish" | "launch" | "duplicate" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
+            | "verify" | "sync" | "publish" | "launch" | "duplicate" | "instance-import" | "world-import" | "pack-install" | "pack-import" | "pack-export" | "content-resolve"
             | "world-backup" | "world-backup-restore" | "world-deploy" | "world-activate" | "instance-delete" | "instance-restore" => {
                 Ok(self.job(action.into(), p))
             }
