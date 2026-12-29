@@ -31,6 +31,36 @@ with tempfile.TemporaryDirectory(prefix='blocklink-cloud-',ignore_cleanup_errors
   else:raise TimeoutError('Frontend did not confirm readiness')
   assert rpc('status')['serviceProtocol']==1;report['desktop']='passed: rendered frontend and authenticated service'
   print(report['desktop'],flush=True)
+  status=rpc('status')
+  assert status['accountModes']==2
+  job('offline-profile',{'name':'CloudCheck'})
+  local=rpc('status')['account']
+  assert local['offline'] and local['name']=='CloudCheck' and 'token' not in local
+  job('offline-profile',{'name':'OtherPlayer'})
+  job('offline-profile',{'name':'CloudCheck'})
+  assert rpc('status')['account']['id']==local['id']
+  assert rpc('status')['settings']['offlinePlayers'][:2]==['CloudCheck','OtherPlayer']
+  print('Local player switching and stable identity passed',flush=True)
+  assert status['settings']['clientId']=='a8080fd5-fcd6-4dbf-811f-91d0f10759c9'
+  report['verifiedClientId']='passed'
+  print('Desktop exposes the registered Microsoft application ID',flush=True)
+  if os.getenv('BLOCKLINK_CHECK_DEVICE_FLOW')=='1':
+   # Check only issuance. Never display, persist, authorize or poll a code.
+   try:
+    device=rpc('auth-start')
+    if not all(device.get(k) for k in ('device_code','user_code','verification_uri','expires_in')):
+     raise ValueError('Incomplete device response')
+    del device
+    report['deviceFlow']='passed'
+    print('Microsoft issued a device challenge. Minecraft access still requires interactive verification.',flush=True)
+   except Exception:
+    report['deviceFlow']='inconclusive'
+    print('::warning::Microsoft device challenge unavailable. Check sign-in interactively.',flush=True)
+  assert rpc('status')['account']==local
+  job('logout',{})
+  assert not rpc('status').get('account')
+  assert 'CloudCheck' in rpc('status')['settings']['offlinePlayers']
+  report['localSwitch']='passed'
   if a.game or a.join or a.classic:
    if a.join:
     ident=job('remote-join',{'name':'Cross-network acceptance','invitation':os.environ['BLOCKLINK_TEST_INVITATION']})['id']

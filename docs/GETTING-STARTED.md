@@ -16,7 +16,7 @@ Native builds and service startup tests passed on all four targets. Actual Minec
 2. Add a game or choose a modpack. Java, Minecraft and the loader are prepared automatically.
 3. Press Play. If some content cannot be adapted automatically, review the proposed compatibility plan.
 
-Microsoft sign-in is not approved for Minecraft API access yet. Local-player profiles cannot join servers requiring authenticated accounts.
+In the combined build, open the player menu to switch between Microsoft sign-in and local play. Microsoft mode checks your Java Edition license and game profile online. Full sign-in with a licensed account still needs confirmation. Local players can use installed games offline but cannot join authenticated servers. Reuse your original name to keep your local player identity.
 
 ## Shortcuts in the development build
 

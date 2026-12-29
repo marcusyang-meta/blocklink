@@ -940,5 +940,15 @@
   "安装模组和依赖": "Install mods and dependencies",
   "切换玩家": "Switch player",
   "已允许用 Blocklink 打开网页邀请": "Blocklink can now open room invitations",
-  "允许从网页打开邀请": "Enable invites from the web"
+  "允许从网页打开邀请": "Enable invites from the web",
+  "使用拥有 Minecraft Java 版的微软账户，登录后可加入正版服务器。": "Sign in with a Microsoft account that owns Minecraft: Java Edition to join authenticated servers.",
+  "无需登录，可离线玩已安装的游戏。无法加入要求正版验证的服务器。": "Play installed games offline without signing in. Servers that require authentication are unavailable.",
+  "使用本地玩家": "Use local player",
+  "离线游玩": "Play offline",
+  "没有找到 Minecraft Java 版授权，请切换到拥有游戏的微软账户": "No Java Edition license found. Switch to an account that owns the game.",
+  "玩家档案已变更，请重新登录": "Your player profile changed. Sign in again.",
+  "请重新登录微软账户": "Sign in with Microsoft again.",
+  "请先登录微软账户": "Sign in with Microsoft first.",
+  "微软登录已内置，无需修改应用 ID": "Microsoft sign-in is built in. No application ID is needed.",
+  "微软登录配置有误，请更新 Blocklink 后重试": "Update Blocklink and retry Microsoft sign-in."
 }

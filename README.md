@@ -28,7 +28,7 @@ Use [the quick guide](docs/GETTING-STARTED.md) to find games on your computer, s
 
 Download a native preview for your OS from [GitHub Releases](https://github.com/marcusyang-meta/blocklink/releases). On Windows, extract the ZIP and open Blocklink.exe. It needs Windows 10/11 x64 and WebView2. Choose a player, add a game or modpack, then press Play. Java and game files are downloaded as needed. Keep independent backups of important worlds.
 
-The current local-player mode does not authenticate to online-mode servers. Microsoft account integration is implemented but Minecraft API access has not been approved. Do not assume Microsoft sign-in is working in this preview. On the development branch, CurseForge appears only when the service has a provider API key (`BLOCKLINK_CURSEFORGE_API_KEY`). Modrinth works without that key. Some projects restrict third-party downloads.
+In the combined build, open the player menu to switch between Microsoft sign-in and local play. Microsoft mode checks your Java Edition license and game profile online. Full sign-in with a licensed account still needs confirmation. Local players can use installed games offline but cannot join authenticated servers. Reuse your original name to keep your local player identity. On the development branch, CurseForge appears only when the service has a provider API key (`BLOCKLINK_CURSEFORGE_API_KEY`). Modrinth works without that key. Some projects restrict third-party downloads.
 
 ## Platform status
 

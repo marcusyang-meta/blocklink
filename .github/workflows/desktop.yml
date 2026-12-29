@@ -22,7 +22,6 @@ jobs:
             label: macOS-Intel
     runs-on: ${{ matrix.os }}
     env:
-      BLOCKLINK_MICROSOFT_CLIENT_ID: ${{ vars.BLOCKLINK_MICROSOFT_CLIENT_ID }}
       APPIMAGE_EXTRACT_AND_RUN: '1'
     steps:
       - uses: actions/checkout@v4
@@ -54,8 +53,19 @@ jobs:
       - name: Build headless host
         run: cargo +stable build --release --locked -p blocklink-service -p blocklink-host --target ${{ matrix.target }}
       - name: Package desktop
+        if: runner.os != 'Linux'
         working-directory: desktop
         run: pnpm tauri build --target ${{ matrix.target }}
+      - name: Package Linux desktop with a retry for transient download failures
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm tauri build --target ${{ matrix.target }} 2>&1 | tee "$RUNNER_TEMP/bundle.log" && exit 0
+          grep -Eq 'http status: (429|5[0-9][0-9])' "$RUNNER_TEMP/bundle.log" || exit 1
+          sleep 10
+          pnpm tauri build --target ${{ matrix.target }}
       - name: Test native desktop host (Windows)
         if: runner.os == 'Windows'
         run: python scripts/service-smoke.py target/${{ matrix.target }}/release/blocklink-desktop.exe
@@ -85,7 +95,8 @@ jobs:
           exit "$result"
       - name: Cloud desktop rendering (Windows)
         if: runner.os == 'Windows'
-        continue-on-error: true
+        env:
+          BLOCKLINK_CHECK_DEVICE_FLOW: '1'
         timeout-minutes: 4
         run: python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop.exe --report cloud-checks/Windows.json
       - name: Cloud desktop rendering (macOS)
