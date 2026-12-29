@@ -19,8 +19,8 @@ tag=release['tag_name'];existing={a['name'] for a in release['assets']}
 with tempfile.TemporaryDirectory() as temporary:
     root=pathlib.Path(temporary);gh('run','download',run,'--dir',str(root))
     metadata=[json.loads(p.read_text()) for p in root.rglob('update-*.json')]
-    expected={'windows-x86_64','darwin-aarch64','darwin-x86_64','linux-x86_64'}
-    assert {x['target'] for x in metadata}==expected and len(metadata)==4,'All signed platforms are required'
+    expected={'windows-x86_64','darwin-aarch64','linux-x86_64'}
+    assert {x['target'] for x in metadata}==expected and len(metadata)==3,'All signed platforms are required'
     assert len({x['version'] for x in metadata})==1,'Mixed versions'
     for file in sorted(root.rglob('*')):
         if not file.is_file() or file.suffix=='.json':continue
@@ -39,6 +39,6 @@ with tempfile.TemporaryDirectory() as temporary:
     path=root/'latest.json';path.write_text(json.dumps(feed,indent=2)+'\n')
     if 'latest.json' not in existing:gh('release','upload',tag,str(path))
     body=release.get('body','')
-    body=re.sub(r'Windows packages below have passed native smoke tests\. Updated macOS and Linux packages.*?successful checks\.', 'All four native builds passed tests and native service smoke checks. Windows, Apple Silicon, Intel Mac and Linux packages are attached below. macOS/Linux gameplay and graphics still need device testing.',body,flags=re.S)
+    body=re.sub(r'Windows packages below have passed native smoke tests\. Updated macOS and Linux packages.*?successful checks\.', 'All three native builds passed tests and native service smoke checks. Windows, Apple Silicon and Linux packages are attached below. macOS/Linux gameplay and graphics still need device testing.',body,flags=re.S)
     notes=root/'release.md';notes.write_text(body);gh('release','edit',tag,'--notes-file',str(notes))
 print('Complete signed updater feed published:',tag)

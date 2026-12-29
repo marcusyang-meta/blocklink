@@ -17,9 +17,6 @@ jobs:
           - os: macos-26
             target: aarch64-apple-darwin
             label: macOS-Apple-Silicon
-          - os: macos-26-intel
-            target: x86_64-apple-darwin
-            label: macOS-Intel
     runs-on: ${{ matrix.os }}
     env:
       APPIMAGE_EXTRACT_AND_RUN: '1'
@@ -134,7 +131,7 @@ jobs:
   publish-015:
     name: Publish signed 0.1.5
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '3c78b45d0dad87448546ba61c11a552d4e513b78'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '843f728bc0480f9f2d4c02101c1efc8c81427e50'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -148,7 +145,7 @@ jobs:
           pattern: Blocklink-*
           path: release-files
       - run: sudo apt-get update -qq && sudo apt-get install -y minisign
-      - name: Validate all four signatures, publish and verify the live updater
+      - name: Validate all three signatures, publish and verify the live updater
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

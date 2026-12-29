@@ -11,17 +11,19 @@ if label=='Windows-x64':
     target='windows-x86_64'
     payload=out/'Blocklink-update-Windows-x64.exe'
     shutil.copyfile(release/'blocklink-desktop.exe',payload)
-elif label.startswith('macOS'):
-    target='darwin-aarch64' if label.endswith('Apple-Silicon') else 'darwin-x86_64'
+elif label=='macOS-Apple-Silicon':
+    target='darwin-aarch64'
     payload=out/f'Blocklink-update-{label}.app.tar.gz'
     with tarfile.open(payload,'w:gz') as archive:
         archive.add(release/'bundle/macos/Blocklink.app',arcname='Blocklink.app')
-else:
+elif label=='Linux-x64':
     target='linux-x86_64'
     payload=out/'Blocklink-update-Linux-x64.AppImage'
     images=list((release/'bundle/appimage').glob('*.AppImage'))
     if len(images)!=1: raise RuntimeError('Expected one AppImage')
     shutil.copyfile(images[0],payload)
+else:
+    raise ValueError('Unsupported desktop target')
 signing_env=dict(os.environ)
 signing_env.setdefault('TAURI_SIGNING_PRIVATE_KEY_PASSWORD','')
 subprocess.run(['node','desktop/node_modules/@tauri-apps/cli/tauri.js','signer','sign',str(payload)],check=True,env=signing_env,timeout=120)

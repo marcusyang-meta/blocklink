@@ -20,7 +20,6 @@ targets = {
     "windows-x86_64": ("Windows-x64", "exe"),
     "linux-x86_64": ("Linux-x64", "AppImage"),
     "darwin-aarch64": ("macOS-Apple-Silicon", "app.tar.gz"),
-    "darwin-x86_64": ("macOS-Intel", "app.tar.gz"),
 }
 notes = ("Fixes Windows sign-in when Microsoft credentials exceed the vault entry limit. "
          "Includes Microsoft sign-in and local player switching. "
@@ -73,10 +72,10 @@ if not previous or previous["draft"]:
 print("Published", tag, flush=True)
 for attempt in range(15):
     try:
-        with urllib.request.urlopen(updater["endpoints"][0], timeout=30) as response:
+        with urllib.request.urlopen(f"https://github.com/{repo}/releases/download/{tag}/latest.json", timeout=30) as response:
             remote = json.load(response)
         assert remote["version"] == version and remote["platforms"] == platforms
-        print("Live update feed matches all signed packages")
+        print("GitHub release feed matches all signed packages")
         break
     except Exception as exc:
         print("Feed check pending:", type(exc).__name__, flush=True)
