@@ -67,6 +67,13 @@ jobs:
           for key in LOBBY_HOST_KEY TURN_KEY_ID TURN_KEY_API_TOKEN; do
             jq -e --arg key "$key" 'any(.[]; .name == $key)' "$RUNNER_TEMP/worker-names.json" > /dev/null
           done
-          pnpm exec wrangler deploy
+          # Only publish the Worker. Routes and DNS stay under dashboard control.
+          export NO_COLOR=1
+          pnpm exec wrangler versions upload --message "$GITHUB_SHA" | tee "$RUNNER_TEMP/upload.txt"
+          version=$(sed -nE 's/.*[Vv]ersion ID: +([0-9a-f-]{36}).*/\1/p' "$RUNNER_TEMP/upload.txt")
+          [[ "$version" =~ ^[0-9a-f-]{36}$ ]]
+          pnpm exec wrangler versions deploy "$version@100%" --yes
+      - name: Verify live room challenges and launcher endpoint
+        run: node test/check-player-rooms.mjs
       - run: node test/check-production.mjs --live
       - run: node test/check-previews.mjs --live

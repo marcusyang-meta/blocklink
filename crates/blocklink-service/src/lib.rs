@@ -115,8 +115,9 @@ impl Engine {
         };
         // Existing installations also adopt the product ID when upgrading.
         settings["clientId"] = json!(auth::product_client_id());
-        if settings["lobbyUrl"].as_str().is_none() {
-            settings["lobbyUrl"] = json!("https://blocklink-lobby.junjie-f33.workers.dev/");
+        // Migrate only the retired product default, preserving custom lobby URLs.
+        if matches!(settings["lobbyUrl"].as_str(), None | Some("https://blocklink-lobby.junjie-f33.workers.dev/" | "https://blocklink-lobby.junjie-f33.workers.dev")) {
+            settings["lobbyUrl"] = json!("https://blocklink.jyang.dev/");
         }
         trash::reconcile(&ws, &mut settings)?;
         write_json(&root.join("settings.json"), &settings)?;
