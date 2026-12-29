@@ -291,9 +291,9 @@ start_operator() {
 
 configure_and_register() {
   say "configuring lobby + registering host"
-  rpc lobby-configure "{\"url\":\"http://127.0.0.1:8787\",\"hostKey\":\"$REG_KEY\"}" >/dev/null
+  rpc lobby-configure "{\"url\":\"http://127.0.0.1:8787\"}" >/dev/null
   local reg probe
-  reg="$(rpc managed-register '{"name":"acceptance"}')"
+  reg="$(rpc managed-register "{\"name\":\"acceptance\",\"registrationKey\":\"$REG_KEY\"}")"
   HOST_ID="$(jq -r '.id' <<<"$reg")"
   [ "${#HOST_ID}" = "32" ] || fail "managed-register returned no host id: $reg"
   probe="$(rpc managed-probe '{"host":"127.0.0.1","port":22}')"
