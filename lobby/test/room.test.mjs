@@ -59,7 +59,7 @@ test('signed-in room creation verifies a single-use Minecraft session without ho
       assert.equal(url.searchParams.get('serverId'),expected);
       assert.equal(request.headers.has('authorization'),false);
       checks++;
-      return Response.json({id,name});
+      return new Response(JSON.stringify({id,name}), {headers:{"content-type":"application/json"}});
     }});
   try {
     const post=(path,data)=>mf.dispatchFetch('https://lobby/api/rooms'+path,{method:'POST',body:JSON.stringify(data)});

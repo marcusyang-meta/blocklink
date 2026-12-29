@@ -53,7 +53,7 @@ export default {
           const verify = new URL('https://sessionserver.mojang.com/session/minecraft/hasJoined');
           verify.searchParams.set('username',proof.name);
           verify.searchParams.set('serverId','b10c'+proof.challenge+proof.nonce);
-          const result = await fetch(verify,{redirect:'error',signal:AbortSignal.timeout(8000)});
+          const result = await fetch(verify,{redirect:'manual',signal:AbortSignal.timeout(8000)});
           const profile = result.status===200 ? await result.json() : null;
           if (profile?.id !== proof.id || profile?.name !== proof.name) return json({error:'未能验证玩家，请重新登录后再试'},401);
           const ownerId = await digest(profile.id);
