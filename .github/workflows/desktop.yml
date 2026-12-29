@@ -44,7 +44,7 @@ jobs:
         run: pnpm build
       - name: Translation checks
         working-directory: desktop
-        run: node --test test/i18n.test.mjs
+        run: node --test test/i18n.test.mjs test/skin.test.mjs
       - name: Tests including real HTTPS pairing and process recovery
         run: cargo +stable test --workspace --locked --target ${{ matrix.target }}
       - name: Build headless host
@@ -128,10 +128,10 @@ jobs:
             target/${{ matrix.target }}/release/blocklink.exe
             target/${{ matrix.target }}/release/blocklink
 
-  publish-015:
-    name: Publish signed 0.1.5
+  publish-016:
+    name: Publish signed 0.1.6
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '843f728bc0480f9f2d4c02101c1efc8c81427e50'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '23bc54e2da3d12d9d92aa6acabefce25917627e4'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -149,4 +149,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python3 scripts/release-0.1.5.py
+        run: python3 scripts/release-0.1.6.py

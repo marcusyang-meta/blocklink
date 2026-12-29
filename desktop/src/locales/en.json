@@ -950,5 +950,10 @@
   "请重新登录微软账户": "Sign in with Microsoft again.",
   "请先登录微软账户": "Sign in with Microsoft first.",
   "微软登录已内置，无需修改应用 ID": "Microsoft sign-in is built in. No application ID is needed.",
-  "微软登录配置有误，请更新 Blocklink 后重试": "Update Blocklink and retry Microsoft sign-in."
+  "微软登录配置有误，请更新 Blocklink 后重试": "Update Blocklink and retry Microsoft sign-in.",
+  "当前皮肤": "Current skin",
+  "正在加载皮肤…": "Loading skin…",
+  "暂时无法加载皮肤": "Couldn’t load your skin",
+  "使用默认皮肤": "Default skin",
+  "刷新皮肤": "Refresh skin"
 }

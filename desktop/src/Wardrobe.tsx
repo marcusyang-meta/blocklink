@@ -1,9 +1,10 @@
+import {SkinPanel,type PlayerSkin} from './PlayerSkin';
 import React,{useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {ServiceMessage,t} from './i18n';
 import {Select} from './Select';
 type Json=Record<string,any>;
-export function Wardrobe({player}:{player:string}){
+export function Wardrobe({player,skin}:{player:string,skin:PlayerSkin}){
  const [image,preview]=useState(''),[variant,setVariant]=useState('classic'),[busy,lock]=useState(false),[message,note]=useState(''),[capes,show]=useState<Json[]|null>(null),[reset,confirmReset]=useState(false);
  const choose=async(file?:File)=>{
   if(!file)return;
@@ -28,14 +29,15 @@ export function Wardrobe({player}:{player:string}){
    if(action==='view'){show(value.capes);return}
    if(!value.saved)throw Error(t("外观没有保存，请重试。"));
    if(action==='cape'||action==='hide')show(list=>list?.map(c=>({...c,active:c.id===cape}))||[]);
-   else preview('');
+   else {preview('');skin.refresh()}
    note(t("已保存，重新进入游戏后查看。"));confirmReset(false)
   }catch(e){note(String(e))}finally{lock(false)}
  };
  return <details className="advanced-settings"><summary>{t("皮肤和披风")}</summary>
+ <SkinPanel skin={skin} image={image} variant={variant}/>
  <p>{t("更改会同步到当前微软账户。")}</p>
  <label>{t("选择皮肤图片")}<input disabled={busy} type="file" accept="image/png" onChange={e=>{void choose(e.target.files?.[0]);e.target.value=''}}/></label>
- {image&&<><img alt={t("皮肤预览")} src={image} width={128} style={{imageRendering:'pixelated'}}/><label>{t("手臂宽度")}<Select value={variant} onChange={e=>setVariant(e.target.value)}><option value="classic">{t("标准")}</option><option value="slim">{t("纤细")}</option></Select></label>
+ {image&&<><label>{t("手臂宽度")}<Select value={variant} onChange={e=>setVariant(e.target.value)}><option value="classic">{t("标准")}</option><option value="slim">{t("纤细")}</option></Select></label>
  <button type="button" disabled={busy} className="button primary" onClick={()=>apply('skin')}>{t("使用这张皮肤")}</button></>}
  <div className="discover-buttons">
  <button type="button" disabled={busy} className="button" onClick={()=>reset?apply('reset'):confirmReset(true)}>{reset?t("确认恢复默认皮肤"):t("恢复默认皮肤")}</button>

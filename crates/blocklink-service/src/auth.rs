@@ -154,11 +154,11 @@ pub fn poll(root: &Path, client_id: &str, code: &str) -> Result<Value> {
         }
         bail!("{}",oauth_error(&ms))
     }
-    let account = exchange(client_id, ms)?;
+    let (account, _) = exchange(client_id, ms)?;
     remember(root,&account)?;
     Ok(public(&account))
 }
-fn exchange(client_id: &str, ms: Value) -> Result<Value> {
+fn exchange(client_id: &str, ms: Value) -> Result<(Value, Value)> {
     let c = client()?;
     let xbox:Value=auth_response(c.post("https://user.auth.xboxlive.com/user/authenticate").json(&json!({"Properties":{"AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":format!("d={}",field(&ms,"access_token")?)},"RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT"})).send()?,"Xbox")?;
     let xsts:Value=auth_response(c.post("https://xsts.auth.xboxlive.com/xsts/authorize").json(&json!({"Properties":{"SandboxId":"RETAIL","UserTokens":[xbox["Token"]]},"RelyingParty":"rp://api.minecraftservices.com/","TokenType":"JWT"})).send()?,"Xbox")?;
@@ -170,9 +170,10 @@ fn exchange(client_id: &str, ms: Value) -> Result<Value> {
         .send()?
         ,"游戏档案")?;
     field(&profile,"id")?;field(&profile,"name")?;field(&mc,"access_token")?;
-    Ok(
+    Ok((
         json!({"id":profile["id"],"name":profile["name"],"token":mc["access_token"],"refresh":ms["refresh_token"],"clientId":client_id,"expires":now()+mc["expires_in"].as_u64().unwrap_or(3600)}),
-    )
+        profile,
+    ))
 }
 fn owns_java(data: &Value) -> bool {
     data["items"].as_array().is_some_and(|items| items.iter().any(|item|
@@ -201,6 +202,11 @@ fn require_java_ownership() {
 }
 
 pub fn account(root: &Path) -> Result<Value> {
+    account_with_profile(root).map(|(account, _)| account)
+}
+
+pub(super) fn account_with_profile(root: &Path) -> Result<(Value, Value)> {
+    let profile;
     let _guard=CHANGES.lock().unwrap();
     let e = active_entry(root)?;
     let mut a: Value = serde_json::from_str(
@@ -225,16 +231,16 @@ pub fn account(root: &Path) -> Result<Value> {
         if !ms["error"].is_null() {
             bail!("登录已过期，请重新登录")
         }
-        a = exchange(field(&a, "clientId")?, ms)?;
+        (a, profile) = exchange(field(&a, "clientId")?, ms)?;
         e.set_password(&serde_json::to_string(&a)?)?;
     } else {
         check_ownership(field(&a,"token")?)?;
-        let profile = auth_response(client()?.get("https://api.minecraftservices.com/minecraft/profile")
+        profile = auth_response(client()?.get("https://api.minecraftservices.com/minecraft/profile")
             .bearer_auth(field(&a,"token")?).send()?, "游戏档案")?;
         if field(&profile,"id")? != field(&a,"id")? { bail!("玩家档案已变更，请重新登录"); }
         a["name"] = json!(field(&profile,"name")?);
     }
-    Ok(a)
+    Ok((a, profile))
 }
 pub fn public(a: &Value) -> Value {
     json!({"name":a["name"],"id":a["id"],"expires":a["expires"],"offline":a["offline"] == true})

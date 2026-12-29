@@ -562,7 +562,7 @@ dependencies = [
 
 [[package]]
 name = "blocklink-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "blocklink-model",
  "fs2",
@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "blocklink-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "blocklink-service",
  "serde_json",
@@ -592,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "blocklink-host"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "blocklink-core",
  "blocklink-model",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "blocklink-model"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "blocklink-service"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "async-trait",
