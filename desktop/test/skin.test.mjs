@@ -11,7 +11,7 @@ function render(height,slim){
  globalThis.document={createElement:()=>({getContext:()=>ctx,toDataURL:()=>String(draws.length)})};
  try{
   const result=renderSkin({width:64,height},slim);
-  assert.equal(result.face,'3');
+  assert.deepEqual(draws[2],[4,0,8,8,0,0,8,8]);
   for(const [x,y,w,h] of draws){assert.ok(x+w<=64&&y+h<=height)}
   return {draws,flips};
  }finally{delete globalThis.document}

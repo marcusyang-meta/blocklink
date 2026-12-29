@@ -131,7 +131,7 @@ jobs:
   publish-016:
     name: Publish signed 0.1.6
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '23bc54e2da3d12d9d92aa6acabefce25917627e4'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == 'e3dea7c6961227dbdcba1515b757efc1ff758219'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
