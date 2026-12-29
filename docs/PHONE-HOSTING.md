@@ -15,3 +15,20 @@
 ## 上线前检查
 
 桌面和大厅需要一起升级。使用 /host/ 页面和专用 /api/phone/ 通信路径。配对链接中的片段不会随页面请求发送，载入后从地址栏移除。Cloudflare 转发控制消息，可以接触配对码、服务器名称和状态。手机请求仅允许列出服务器、创建、启动和正常停止。手机不能调用通用 RPC。测试环境请使用隔离的测试世界。
+
+## 无桌面的 Ubuntu x64 主机
+
+解压 Linux 版后进入 Blocklink 目录。如果已经运行新版后台，沿用它的数据目录，不要重复启动。独立主机可以在普通用户下运行下面的命令，保持进程运行。
+
+```sh
+chmod +x blocklink-service
+./blocklink-service --root "$HOME/blocklink-data"
+```
+
+在另一个终端执行以下命令，使用手机打开 https://blocklink.jyang.dev/host/ 并输入返回的 code。不要将输出发给他人。
+
+```sh
+./blocklink-service --root "$HOME/blocklink-data" --request phone-enable
+```
+
+要查看连接状态，使用 phone-status。要立即撤销授权，使用 phone-disable。重新执行 phone-enable 会更新配对码。

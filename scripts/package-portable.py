@@ -13,6 +13,7 @@ out.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='blocklink-package-') as temporary:
     stage=pathlib.Path(temporary)/'Blocklink'
     stage.mkdir()
+    shutil.copy('docs/PHONE-HOSTING.md',stage/'PHONE-HOSTING.md')
     shutil.copy('LICENSE',stage/'LICENSE.txt')
     shutil.copy('PLATFORMS.md',stage/'README.txt')
     shutil.copytree('desktop/src-tauri/notices',stage/'notices')
@@ -23,6 +24,8 @@ with tempfile.TemporaryDirectory(prefix='blocklink-package-') as temporary:
         if not app.is_dir(): raise RuntimeError('macOS app bundle missing')
         subprocess.run(['ditto',str(app),str(stage/'Blocklink.app')],check=True)
     else:
+        shutil.copy2(release/'blocklink-service',stage/'blocklink-service')
+        (stage/'blocklink-service').chmod(0o755)
         images=list((release/'bundle/appimage').glob('*.AppImage'))
         if len(images)!=1: raise RuntimeError('Expected one AppImage')
         shutil.copy2(images[0],stage/'Blocklink.AppImage')
