@@ -23,6 +23,23 @@ export default {
       const url = new URL(request.url);
       if (['GET','HEAD'].includes(request.method) && ['/','/en','/en/'].includes(url.pathname)) return islandPage(request);
       if (url.pathname==='/updates/latest.json' && request.method==='GET') return latestUpdate(request,env);
+      if (request.method==='GET' && ['/host','/host/','/host/index.html','/host/app.js','/host/app.css','/host/app.webmanifest','/host/icon.svg'].includes(url.pathname)) {
+        if(url.pathname==='/host')return Response.redirect(url.origin+'/host/',302);
+        const asset=await env.ASSETS.fetch(request);
+        const response=new Response(asset.body,asset);
+        response.headers.set('Referrer-Policy','no-referrer');
+        response.headers.set('X-Content-Type-Options','nosniff');
+        response.headers.set('Content-Security-Policy',"default-src 'self'; connect-src 'self' wss://blocklink.jyang.dev; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        return response;
+      }
+      const phone=url.pathname.match(/^\/api\/phone\/([0-9a-f]{64})\/(desktop|mobile)$/);
+      if(phone){
+        if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return json({error:'WebSocket required'},426);
+        const origin=request.headers.get('Origin');
+        if(origin && origin!==url.origin)return json({error:'Origin denied'},403);
+        const channel=env.ROOMS.get(env.ROOMS.idFromName('phone:'+phone[1]));
+        return channel.fetch(new Request('https://room/phone/'+phone[2],{headers:{Upgrade:'websocket'}}));
+      }
       if (url.pathname === '/health') return json({service: 'blocklink-lobby', version: 1, turnConfigured: !!(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN)});
       if ((request.method === 'GET' || request.method === 'HEAD') && (['/', '/privacy', '/en', '/en/', '/en/privacy', '/updates/latest.json'].includes(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/downloads/'))) {
         if (!env.ASSETS) return json({error: '页面暂不可用'}, 503);
@@ -130,6 +147,17 @@ export class Room {
   }
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname==='/phone/desktop'||url.pathname==='/phone/mobile'){
+      const role=url.pathname.slice(7);
+      const live=this.sockets();
+      if(role==='mobile'&&!live.some(s=>s.deserializeAttachment()?.role==='desktop'))return json({error:'Offline'},409);
+      if(live.some(s=>s.deserializeAttachment()?.role===role))return json({error:'Already paired'},409);
+      const [client,server]=Object.values(new WebSocketPair());
+      this.ctx.acceptWebSocket(server);
+      server.serializeAttachment({phone:true,role,count:0,window:Date.now(),started:Date.now()});
+      await this.ctx.storage.setAlarm(Math.min(...this.sockets().map(s=>s.deserializeAttachment().started))+43200000);
+      return new Response(null,{status:101,webSocket:client});
+    }
     if (url.pathname === '/challenge' || url.pathname === '/consume') {
       const input = await body(request);
       return this.ctx.blockConcurrencyWhile(async () => {
@@ -251,6 +279,14 @@ export class Room {
     if (Date.now() - member.window > 10000) { member.window = Date.now(); member.count = 0; }
     if (++member.count > 150) { ws.close(1008, 'rate limit'); return; }
     member.lastSeen = Date.now(); ws.serializeAttachment(member);
+    if(member.phone){
+      if(Date.now()-member.started>=43200000||member.count>30||(member.role==='mobile'&&message.length>1024)){
+        ws.close(1008,'Limit');return;
+      }
+      const peer=this.sockets().find(s=>s!==ws && s.deserializeAttachment()?.phone && s.deserializeAttachment().role!==member.role);
+      if(peer)peer.send(message);
+      return;
+    }
     const room = await this.info();
     if (!room) { ws.close(1000, 'room expired'); return; }
     let data; try { data = JSON.parse(message); } catch { ws.close(1008, 'invalid JSON'); return; }
@@ -270,6 +306,11 @@ export class Room {
   }
   async webSocketClose(ws, code, reason) {
     const identity = ws.deserializeAttachment();
+    if(identity?.phone){
+      try{ws.close(1000,'Disconnected')}catch{}
+      if(identity.role==='desktop')for(const other of this.sockets())if(other!==ws)other.close(1000,'Host offline');
+      return;
+    }
     if (identity?.hash && !this.sockets().some(other => other !== ws && other.deserializeAttachment().id === identity.id)) await this.ctx.storage.delete('session:' + identity.hash);
     try { ws.close(code === 1006 ? 1001 : code, reason); } catch {}
     if (identity?.role === 'host' && !this.host()) for (const peer of this.sockets()) { peer.send(JSON.stringify({type: 'host-offline'})); peer.close(1001, 'host offline'); }
@@ -277,6 +318,10 @@ export class Room {
   }
   async webSocketError(ws) { await this.webSocketClose(ws, 1011, 'connection error'); }
   async alarm() {
+    if(this.sockets().some(ws=>ws.deserializeAttachment()?.phone)){
+      for(const ws of this.sockets())ws.close(1000,'Pairing expired');
+      return;
+    }
     const room = await this.ctx.storage.get('room');
     if (!room) {
       const rooms = (await this.ctx.storage.get('rooms') || []).filter(r => r.expiresAt > Date.now());
