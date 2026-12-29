@@ -49,7 +49,7 @@ test('real Worker runtime: private room, signaling, credentials gating and close
 test('signed-in room creation verifies a single-use Minecraft session without host credentials', async () => {
   const id='b'.repeat(32), name='Player';
   let expected, checks=0;
-  const mf=new Miniflare({modules:true,script:await readFile(new URL('../src/worker.js',import.meta.url),'utf8'),
+  const mf=new Miniflare({modules:true,script:(await readFile(new URL('../src/worker.js',import.meta.url),'utf8')).replace("} catch { return json({error: '请求无效'}, 400);", "} catch (e) { console.log(String(e),e.stack);return json({error:String(e)},400);"),
     compatibilityDate:'2026-07-01',durableObjects:{ROOMS:{className:'Room',useSQLite:true}},
     bindings:{PLAYER_ROOMS:'true',LOCAL_TEST:'true'},
     outboundService:async request=>{
@@ -59,7 +59,7 @@ test('signed-in room creation verifies a single-use Minecraft session without ho
       assert.equal(url.searchParams.get('serverId'),expected);
       assert.equal(request.headers.has('authorization'),false);
       checks++;
-      return Response.json({id,name});
+      return new Response(JSON.stringify({id,name}), {headers:{"content-type":"application/json"}});
     }});
   try {
     const post=(path,data)=>mf.dispatchFetch('https://lobby/api/rooms'+path,{method:'POST',body:JSON.stringify(data)});
@@ -71,7 +71,7 @@ test('signed-in room creation verifies a single-use Minecraft session without ho
     };
     assert.equal((await post('',{})).status,401);
     const first=await proof();
-    assert.equal((await post('',{proof:first})).status,201);
+    const created=await post('',{proof:first});assert.equal(created.status,201,created.ok?'ok':await created.text());
     assert.equal((await post('',{proof:first})).status,401);
     assert.equal(checks,1);
     assert.equal((await post('',{proof:{...await proof(),id:'c'.repeat(32)}})).status,401);

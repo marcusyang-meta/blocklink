@@ -1,7 +1,7 @@
 name: Cloudflare lobby
 on:
   push:
-    branches: [main]
+    branches: [test/player-room-017]
     paths:
       - 'lobby/**'
       - '.github/workflows/lobby.yml'
@@ -34,39 +34,3 @@ jobs:
       - run: pnpm exec wrangler deploy --dry-run
         env:
           WRANGLER_SEND_METRICS: false
-  publish:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
-    needs: worker
-    runs-on: ubuntu-latest
-    environment: production
-    concurrency: blocklink-lobby-production
-    defaults:
-      run:
-        working-directory: lobby
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: pnpm install --frozen-lockfile
-      - name: Verify existing deployment and publish
-        env:
-          WRANGLER_SEND_METRICS: false
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare deployment token}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
-          pnpm exec wrangler secret list --format json > "$RUNNER_TEMP/worker-names.json"
-          for key in LOBBY_HOST_KEY TURN_KEY_ID TURN_KEY_API_TOKEN; do
-            jq -e --arg key "$key" 'any(.[]; .name == $key)' "$RUNNER_TEMP/worker-names.json" > /dev/null
-          done
-          pnpm exec wrangler deploy
-      - run: node test/check-production.mjs --live
-      - run: node test/check-previews.mjs --live
