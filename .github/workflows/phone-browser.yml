@@ -1,0 +1,20 @@
+name: Verify server panel on phones
+on:
+  push:
+    branches: [test/mobile-host-release]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --prefix "$RUNNER_TEMP/verify" --ignore-scripts playwright-core@1.55.0
+      - run: node phone-check.cjs
+      - run: |
+          curl --fail --retry 2 -sSL https://net-secondary.web.minecraft-services.net/api/v1.0/download/links | jq -r '.result.links[]|select(.downloadType|startswith("serverBedrock"))|[.downloadType,.downloadUrl]|@tsv'
