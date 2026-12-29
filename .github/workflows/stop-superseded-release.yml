@@ -13,6 +13,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          run=repos/marcusyang-meta/blocklink/actions/runs/52429579688
-          test "$(gh api "$run" --jq .head_sha)" = "843f728bc0480f9f2d4c02101c1efc8c81427e50"
+          run=repos/marcusyang-meta/blocklink/actions/runs/52431143869
+          test "$(gh api "$run" --jq .head_sha)" = "c254c9a851143215fa693a1f65da84a60c8f20d8"
           gh api -X POST "$run/cancel"
