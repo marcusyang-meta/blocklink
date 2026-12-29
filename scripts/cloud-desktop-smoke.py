@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix='blocklink-cloud-',ignore_cleanup_errors
     report['deviceFlow']='inconclusive'
     print('::warning::Microsoft device challenge unavailable. Check sign-in interactively.',flush=True)
   assert rpc('status')['account']==local
-  job('logout')
+  job('logout',{})
   assert not rpc('status').get('account')
   assert 'CloudCheck' in rpc('status')['settings']['offlinePlayers']
   report['localSwitch']='passed'
