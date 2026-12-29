@@ -980,5 +980,9 @@
   "这里创建原版服务器。需要模组时，请在联机大厅新建。": "Creates a vanilla server. For mods, create one in Multiplayer.",
   "版本": "Edition",
   "打开基岩版服务器列表": "Open servers in Minecraft for Windows",
-  "请先安装 Minecraft for Windows": "Install Minecraft for Windows first"
+  "请先安装 Minecraft for Windows": "Install Minecraft for Windows first",
+  "手机使用独立 Linux 主机的开服中心，不需要这台电脑保持开机或配对。": "Phone hosting runs on an independent Linux host; this computer can stay off and no device pairing is needed.",
+  "打开手机版开服中心": "Open phone hosting",
+  "启动尚未确认": "Startup not yet confirmed",
+  "进程已启动，未验证可加入": "Process started; join unverified"
 }

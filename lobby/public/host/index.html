@@ -1,13 +1,10 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0c2426"><title>Blocklink · 开服</title><link rel="manifest" href="/host/app.webmanifest"><link rel="icon" href="/host/icon.svg"><link rel="stylesheet" href="/host/app.css"><script defer src="/host/app.js"></script></head>
-<body><main><header><img src="/host/icon.svg" width="36" alt="">Blocklink <span>开服</span><button hidden id="exit">断开</button></header>
-<section id="pair"><h1>连接你的电脑</h1><p>在电脑上打开 Blocklink → 开服中心 → 连接手机，复制配对链接到这里。</p>
-<form id="connect"><label>配对链接或配对码<input id="code" autocomplete="off" required type="password" maxlength="180" placeholder="粘贴电脑上的链接"></label><button class="main">连接主机</button></form>
-<p>服务器在电脑上运行，手机锁屏不影响游戏。请保持电脑开机，只在自己的设备上使用配对链接。</p></section>
-<div role="status" id="status"></div>
-<section hidden id="panel"><h1>我的服务器</h1><p id="info"></p><div id="list"></div><button id="add" class="main">＋ 新建服务器</button>
+<body><main><header><img src="/host/icon.svg" width="36" alt="">Blocklink <span>开服</span><button id="refresh">刷新</button></header>
+<div role="status" id="status">正在检查独立主机…</div>
+<section hidden id="panel"><h1>我的服务器</h1><p id="info"></p><div id="list"></div><p id="task" role="status"></p><button hidden id="retry">重试同一个请求</button><button id="add" class="main">＋ 新建服务器</button>
 <form hidden id="create"><h2>新建服务器</h2><label>版本<select id="edition"><option value="bedrock">基岩版 · 官方稳定版</option><option value="java">Java 版 · 原版</option></select></label>
 <label id="java" hidden>游戏版本<input id="version" value="1.21.1" maxlength="23"></label><label>服务器名称<input required maxlength="40" id="name" placeholder="朋友的小岛"></label>
 <label>游戏端口<input type="number" inputmode="numeric" id="port" value="19132" required min="1024" max="65534"></label>
 <label class="terms"><input id="agree" type="checkbox" required>我已阅读并同意 <a href="https://www.minecraft.net/eula" target="_blank" rel="noreferrer">Minecraft EULA</a></label>
-<button class="main">在主机上创建</button><button type="button" id="cancel">取消</button></form>
-<p>加入基岩服时使用电脑的地址和 UDP 端口。跨网络游玩需要主机网络允许外部连接。</p></section></main></body></html>
+<button class="main">创建服务器</button><button type="button" id="cancel">取消</button></form>
+<p>加入基岩服时使用 Linux 主机的地址和 UDP 端口。跨网络游玩需要主机网络允许外部连接。关闭手机页面不会停止 Linux 服务器。</p></section></main></body></html>

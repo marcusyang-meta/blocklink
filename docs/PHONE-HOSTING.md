@@ -1,34 +1,34 @@
-# 手机开服
+# 手机直接开服（独立 Linux 主机）
 
-在 Windows x64 或 Ubuntu x64 的 Blocklink 桌面版打开「开服中心」。选择「连接手机」，复制配对链接，在自己的手机浏览器打开。手机可以创建和启停服务器，无需安装游戏。电脑需要保持开机，Blocklink 后台服务需要保持运行。
+手机版和桌面开服中心共用 Blocklink 的开服逻辑及既有 ManagedHost 后端。不需要配对码、桌面端连接、Minecraft 客户端或 Windows 保持开机。服务端在你授权的一台独立的 x86_64 Linux 主机运行；手机锁屏、退出页面都不会停止服务器。
 
-链接等同于对这台电脑上所有 Blocklink 游戏服务器的启停权限。不要发到群里。一次只允许一部手机连接，链接有效期 12 小时。要立即撤销，请在电脑点「断开手机」。手机端断开后服务器仍保持原来的运行状态。重新打开原链接即可在有效期内再连接。
+## 部署前置条件（只需配置一次，手机无需操作）
 
-## 创建服务器
+现有 ManagedHost 已使用独立的管理所有者凭据和 Linux agent 凭据，通过 Cloudflare Worker 转发有限的管理命令。新移动入口复用该通道，不公开 Linux 主机的管理接口、不允许控制客户端或任意 RPC，也不把所有者凭据发送到手机。
 
-1. 点「新建服务器」，选基岩版正式版或 Java 原版。填写名称，确认端口和游戏许可。
-2. 在电脑的「任务与下载」查看安装进度。安装成功后在列表点「启动」。
-3. 在游戏的服务器列表添加主机地址和端口。同一局域网用电脑的局域网 IP。基岩版默认 UDP 19132，同时保留下一端口给 IPv6。Java 默认 TCP 25565。手机配对连接只转发控制消息，不转发游戏数据。
+部署管理员须先使用现有受控的远程主机注册/部署流程（或现有独立 Linux 托管主机），确认 host ID、所有权、agent 在线、Windows 无需运行。不要为此新开付费主机，也不要接管原有存档。
 
-基岩版服务端从 Minecraft 官方站点按需下载，独立存档放在 Blocklink 数据目录的 bedrock 子目录。暂不支持自动升级、Java 模组、基岩跨网中继或在手机本机运行服务端。Windows 桌面可打开已安装的 Minecraft for Windows 的服务器列表。
+在现有 Blocklink Cloudflare Worker 上为 /host/*（包括 /host）和 /api/mobile-host/* 配置同一个 Cloudflare Access 应用/受众，策略只允许预期的所有者。配置下列 Worker 环境变量，敏感凭据使用 Worker secrets，不写入仓库、页面、命令行历史、日志或 URL：
 
-## 上线前检查
+- MOBILE_ACCESS_ISSUER: 已配置 Access 团队的 HTTPS issuer。
+- MOBILE_ACCESS_AUDIENCE: 该 Access 应用的 AUD。
+- MOBILE_OWNER_SUBJECT: 经过 Access 验证并确认确实拥有目标托管主机的用户 subject（不能直接把 Minecraft 玩家帐号当作服务器管理员）。
+- MOBILE_HOST_ID: 已注册的独立托管主机 ID。
+- MOBILE_HOST_OWNER_TOKEN: 独立主机已有的管理所有者凭据，只有 Worker 可见。
 
-桌面和大厅需要一起升级。使用 /host/ 页面和专用 /api/phone/ 通信路径。配对链接中的片段不会随页面请求发送，载入后从地址栏移除。Cloudflare 转发控制消息，可以接触配对码、服务器名称和状态。手机请求仅允许列出服务器、创建、启动和正常停止。手机不能调用通用 RPC。测试环境请使用隔离的测试世界。
+这个预览采用单一所有者/单一主机绑定，防止不同用户之间的主机混用；多租户场景应扩展后端的公共登录和逐个用户/主机授权，不使用共享超级凭据。Worker 无论 Access 是否拦截请求，都独立验证签名、issuer、audience、有效期和已绑定 subject。POST 还要求同源 Origin 和自定义请求头。配置缺失或认证失败时关闭入口且不转发任何命令。普通玩家的邀请链接与这些管理权限完全不同。参考：[Cloudflare Access JWT 验证文档](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)。
 
-## 无桌面的 Ubuntu x64 主机
+## 手机上创建和启动
 
-解压 Linux 版后进入 Blocklink 目录。如果已经运行新版后台，沿用它的数据目录，不要重复启动。独立主机可以在普通用户下运行下面的命令，保持进程运行。
+1. 拿手机打开 https://blocklink.jyang.dev/host/，通过正常的所有者 Access 登录（不配对、不输入任何服务器管理密钥）。
+2. 选择官方稳定基岩版或 Java 原版，填写名称、版本（Java）、端口，确认 Minecraft EULA，然后创建。
+3. 等待主机任务完成，点击启动；任务仍在执行时禁用并发操作。手机重试同一请求复用命令 ID，防止网络中断导致重复开服。
+4. 朋友使用独立 Linux 主机的实际游戏地址与端口加入。基岩版使用 UDP，Java 默认 TCP。手机 API 只是开服管理，不转发游戏流量。需要独立验证主机网络、朋友访问权限和实际客户端加入。
+5. 正常停止时会断开在线玩家；关闭手机页面则不会停止主机服务。服务进程启动不代表已可外网加入；基岩版的明确启动日志也不等于网络可达。
 
-```sh
-chmod +x blocklink-service
-./blocklink-service --root "$HOME/blocklink-data"
-```
+## 独立验收（发布前必须全部区分）
 
-在另一个终端执行以下命令，使用手机打开 https://blocklink.jyang.dev/host/ 并输入返回的 code。不要将输出发给他人。
-
-```sh
-./blocklink-service --root "$HOME/blocklink-data" --request phone-enable
-```
-
-要查看连接状态，使用 phone-status。要立即撤销授权，使用 phone-disable。重新执行 phone-enable 会更新配对码。
+- 合法所有者在手机页面创建、启停，其他账号/未登录、伪造签名或不同受众请求均不得获得管理权限。
+- Windows 不运行，Linux agent 仍可接受命令，手机断开页面不终止服务，重复请求不重复创建。
+- 基岩版启动等待日志证据，提前退出失败；Java 进程/基岩版日志都不等于可公网加入，使用匹配游戏客户端从另一台设备测试真实 UDP/TCP 加入。
+- 未配置真实 Access 应用、已授权的独立主机或真实游戏客户端时，所有测试只在隔离夹具中执行，不宣传为已上线或可真实跨网开服。

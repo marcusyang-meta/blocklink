@@ -71,6 +71,28 @@ fn install(e:&Engine,p:&Value,report:game::Reporter)->Result<Value>{
     fs::rename(tmp.path(),base.join(uuid))?;
     Ok(json!({"id":id}))
 }
+// Startup evidence and process liveness are distinct from remote UDP
+// reachability or a successful Bedrock client join.
+fn startup_logged(dir:&Path)->bool {
+    let path=dir.join("blocklink-server.log");
+    if path.is_symlink(){return false}
+    let Ok(file)=fs::File::open(path) else{return false};
+    let mut bytes=Vec::new();
+    if file.take(128*1024).read_to_end(&mut bytes).is_err(){return false}
+    String::from_utf8_lossy(&bytes).lines().any(|line|line.trim_end().ends_with("Server started."))
+}
+fn wait_start(e:&Engine,id:&str,dir:&Path,timeout:Duration)->Result<()> {
+    let deadline=std::time::Instant::now()+timeout;
+    loop {
+        ensure!(e.is_running(id),"Bedrock process exited before confirming startup; inspect the server log");
+        if startup_logged(dir){
+            ensure!(e.is_running(id),"Bedrock process exited after logging startup");
+            return Ok(())
+        }
+        ensure!(std::time::Instant::now()<deadline,"Bedrock startup not confirmed; check the host process and log");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
 fn bedrock_rows(e:&Engine)->Result<Vec<Value>>{
     let mut rows=Vec::new();
     if !root(e).exists(){return Ok(rows)}
@@ -79,7 +101,9 @@ fn bedrock_rows(e:&Engine)->Result<Vec<Value>>{
         let id=format!("bds-{}",item.file_name().to_string_lossy());
         let Ok(dir)=server_dir(e,&id) else {continue};
         let Ok(v)=read_json(&dir.join("blocklink.json")) else {continue};
-        rows.push(json!({"id":id,"edition":"bedrock","name":v["name"],"port":v["port"],"running":e.is_running(&id)}));
+        let running=e.is_running(&id);
+        let readiness=if running && startup_logged(&dir){"startup_log"}else if running{"starting"}else{"stopped"};
+        rows.push(json!({"id":id,"edition":"bedrock","name":v["name"],"port":v["port"],"running":running,"readiness":readiness}));
     }
     Ok(rows)
 }
@@ -89,7 +113,8 @@ pub(super) fn snapshot(e:&Engine)->Result<Value>{
         let id=&i.instance_id;
         let cfg=e.config(id);
         if cfg["server"]==true{
-            rows.push(json!({"id":id,"name":i.name,"port":cfg["port"],"running":e.is_running(id),"edition":"java"}));
+            let running=e.is_running(id);
+            rows.push(json!({"id":id,"name":i.name,"port":cfg["port"],"running":running,"edition":"java","readiness":if running{"unverified"}else{"stopped"}}));
         }
     }
     Ok(json!({"servers":rows,"bedrock":supported()}))
@@ -111,7 +136,9 @@ pub(super) fn execute(e:&Engine,action:&str,p:&Value,report:game::Reporter)->Res
     #[cfg(target_os="linux")] cmd.env("LD_LIBRARY_PATH",&dir);
     let child=hidden(&mut cmd).spawn()?;
     e.children.lock().unwrap().insert(id.into(),child);
-    Ok(json!({"started":true}))
+    report("Waiting for Bedrock startup log; remote join is not verified".into());
+    wait_start(e,id,&dir,Duration::from_secs(60))?;
+    Ok(json!({"started":true,"readiness":"startup_log","joinVerified":false}))
 }
 pub(super) fn control(e:&Arc<Engine>,p:&Value)->Result<Value>{
     let op=field(p,"op")?;
@@ -158,9 +185,13 @@ mod tests{
         let dir=root(&e).join(raw);
         fs::create_dir_all(&dir)?;
         write_json(&dir.join("blocklink.json"),&json!({"port":19132,"name":"Sandbox"}))?;
-        fs::write(dir.join(binary()),"#!/bin/sh\nread command\n[ \"$command\" = stop ] && echo saved > stopped\n")?;
+        fs::write(dir.join(binary()),"#!/bin/sh\nsleep 0.3\necho Server started.\nread command\n[ \"$command\" = stop ] && echo saved > stopped\n")?;
         fs::set_permissions(dir.join(binary()),fs::Permissions::from_mode(0o700))?;
-        execute(&e,"bds-start",&json!({"id":id}),Arc::new(|_|{}))?;
+        let started=std::time::Instant::now();
+        let response=execute(&e,"bds-start",&json!({"id":id}),Arc::new(|_|{}))?;
+        assert!(started.elapsed()>=Duration::from_millis(250));
+        assert_eq!(response["joinVerified"],false);
+        assert_eq!(snapshot(&e)?["servers"][0]["readiness"],"startup_log");
         assert_eq!(snapshot(&e)?["servers"][0]["running"],true);
         control(&e,&json!({"op":"stop","id":id}))?;
         for _ in 0..100 {
@@ -169,6 +200,21 @@ mod tests{
         }
         assert!(!e.is_running(&id));
         assert_eq!(fs::read_to_string(dir.join("stopped"))?.trim(),"saved");
+        Ok(())
+    }
+    #[cfg(target_os="linux")]
+    #[test] fn fixture_early_exit_is_not_ready()->Result<()>{
+        use std::os::unix::fs::PermissionsExt;
+        let tmp=tempfile::tempdir()?;
+        let e=Arc::new(Engine::new(tmp.path())?);
+        let raw=uuid::Uuid::new_v4().simple().to_string();let id=format!("bds-{raw}");
+        let dir=root(&e).join(raw);fs::create_dir_all(&dir)?;
+        write_json(&dir.join("blocklink.json"),&json!({"port":19132,"name":"Failure"}))?;
+        fs::write(dir.join(binary()),"#!/bin/sh\nexit 1\n")?;
+        fs::set_permissions(dir.join(binary()),fs::Permissions::from_mode(0o700))?;
+        let error=execute(&e,"bds-start",&json!({"id":id}),Arc::new(|_|{})).unwrap_err();
+        assert!(error.to_string().contains("exited before"));
+        assert_eq!(snapshot(&e)?["servers"][0]["readiness"],"stopped");
         Ok(())
     }
     #[test] fn source_and_properties(){

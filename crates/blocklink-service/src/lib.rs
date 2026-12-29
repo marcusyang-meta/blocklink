@@ -26,7 +26,6 @@ mod storage;
 mod finder;
 mod wardrobe;
 mod hosting;
-mod phone;
 mod curse;
 mod download_options;
 mod gallery;
@@ -97,7 +96,6 @@ struct Engine {
     settings: Mutex<Value>,
     jobs: Mutex<Vec<Value>>,
     children: Mutex<HashMap<String, Child>>,
-    phone: Mutex<phone::Pair>,
     watches: Mutex<HashMap<String,care::Watch>>,
     gate: Mutex<()>,
     remote_port: Mutex<Option<u16>>,
@@ -130,7 +128,6 @@ impl Engine {
             settings: Mutex::new(settings),
             jobs: Mutex::new(managed::recover_jobs(root)?),
             children: Mutex::new(HashMap::new()),
-            phone: Mutex::new(phone::Pair::default()),
             watches: Mutex::new(HashMap::new()),
             gate: Mutex::new(()),
             remote_port: Mutex::new(None),
@@ -844,7 +841,6 @@ impl Engine {
             "world-list" => worlds::list(self, field(&p, "id")?),
             "world-scan" => worlds::scan(Path::new(field(&p, "path")?)),
             "hosting" => hosting::control(self,&p),
-            "phone-status"|"phone-enable"|"phone-disable"=>phone::pair(self,action),
             "lobby-status" => Ok(lobby::status(self)),
             "lobby-configure" => lobby::configure(self, &p),
             "lobby-close" => lobby::close(self, field(&p, "id")?),

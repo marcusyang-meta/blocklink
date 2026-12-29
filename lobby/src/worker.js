@@ -29,18 +29,13 @@ export default {
         const response=new Response(asset.body,asset);
         response.headers.set('Referrer-Policy','no-referrer');
         response.headers.set('X-Content-Type-Options','nosniff');
-        response.headers.set('Content-Security-Policy',"default-src 'self'; connect-src 'self' wss://blocklink.jyang.dev; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        response.headers.set('Content-Security-Policy',"default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return response;
       }
-      const phone=url.pathname.match(/^\/api\/phone\/([0-9a-f]{64})\/(desktop|mobile)$/);
-      if(phone){
-        if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return json({error:'WebSocket required'},426);
-        const origin=request.headers.get('Origin');
-        if(origin && origin!==url.origin)return json({error:'Origin denied'},403);
-        if(phone[2]==='desktop' && (!/^[a-f0-9]{32}$/.test(bearer(request)) || await digest(bearer(request))!==phone[1]))return json({error:'Pairing required'},403);
-        const channel=env.ROOMS.get(env.ROOMS.idFromName('phone:'+phone[1]));
-        return channel.fetch(new Request('https://room/phone/'+phone[2],{headers:{Upgrade:'websocket'}}));
-      }
+      // The phone uses the same managed Linux host as desktop, not a live
+      // desktop WebSocket or a transferable pairing link.
+      if (url.pathname.startsWith('/api/phone/')) return json({error:'Pairing retired'},410);
+      if (url.pathname.startsWith('/api/mobile-host/')) return mobileHost(request,env);
       if (url.pathname === '/health') return json({service: 'blocklink-lobby', version: 1, turnConfigured: !!(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN)});
       if ((request.method === 'GET' || request.method === 'HEAD') && (['/', '/privacy', '/en', '/en/', '/en/privacy', '/updates/latest.json'].includes(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/downloads/'))) {
         if (!env.ASSETS) return json({error: '页面暂不可用'}, 503);
@@ -148,17 +143,7 @@ export class Room {
   }
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname==='/phone/desktop'||url.pathname==='/phone/mobile'){
-      const role=url.pathname.slice(7);
-      const live=this.sockets();
-      if(role==='mobile'&&!live.some(s=>s.deserializeAttachment()?.role==='desktop'))return json({error:'Offline'},409);
-      if(live.some(s=>s.deserializeAttachment()?.role===role))return json({error:'Already paired'},409);
-      const [client,server]=Object.values(new WebSocketPair());
-      this.ctx.acceptWebSocket(server);
-      server.serializeAttachment({phone:true,role,count:0,window:Date.now(),started:Date.now()});
-      await this.ctx.storage.setAlarm(Math.min(...this.sockets().map(s=>s.deserializeAttachment().started))+43200000);
-      return new Response(null,{status:101,webSocket:client});
-    }
+    if (url.pathname.startsWith('/phone/')) return json({error:'Pairing retired'},410);
     if (url.pathname === '/challenge' || url.pathname === '/consume') {
       const input = await body(request);
       return this.ctx.blockConcurrencyWhile(async () => {
@@ -280,14 +265,7 @@ export class Room {
     if (Date.now() - member.window > 10000) { member.window = Date.now(); member.count = 0; }
     if (++member.count > 150) { ws.close(1008, 'rate limit'); return; }
     member.lastSeen = Date.now(); ws.serializeAttachment(member);
-    if(member.phone){
-      if(Date.now()-member.started>=43200000||member.count>30||(member.role==='mobile'&&message.length>1024)){
-        ws.close(1008,'Limit');return;
-      }
-      const peer=this.sockets().find(s=>s!==ws && s.deserializeAttachment()?.phone && s.deserializeAttachment().role!==member.role);
-      if(peer)peer.send(message);
-      return;
-    }
+    if(member.phone){ws.close(1008,'Pairing retired');return;}
     const room = await this.info();
     if (!room) { ws.close(1000, 'room expired'); return; }
     let data; try { data = JSON.parse(message); } catch { ws.close(1008, 'invalid JSON'); return; }
@@ -307,11 +285,7 @@ export class Room {
   }
   async webSocketClose(ws, code, reason) {
     const identity = ws.deserializeAttachment();
-    if(identity?.phone){
-      try{ws.close(1000,'Disconnected')}catch{}
-      if(identity.role==='desktop')for(const other of this.sockets())if(other!==ws)other.close(1000,'Host offline');
-      return;
-    }
+    if(identity?.phone){try{ws.close(1000,'Pairing retired')}catch{};return;}
     if (identity?.hash && !this.sockets().some(other => other !== ws && other.deserializeAttachment().id === identity.id)) await this.ctx.storage.delete('session:' + identity.hash);
     try { ws.close(code === 1006 ? 1001 : code, reason); } catch {}
     if (identity?.role === 'host' && !this.host()) for (const peer of this.sockets()) { peer.send(JSON.stringify({type: 'host-offline'})); peer.close(1001, 'host offline'); }
@@ -450,8 +424,110 @@ function islandPage(request,invite=false){
  return new Response(request.method==='HEAD'?null:html,{headers:{'Vary':'Accept-Language','Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}})
 }
 
+
+/* Mobile owner gateway: a verified Access identity is bound during one-time
+ * host provisioning; the broader managed-host owner credential NEVER reaches
+ * the browser. A Minecraft player identity is deliberately not used here. */
+const mobileConfig=env=>{
+ const issuer=env.MOBILE_ACCESS_ISSUER, audience=env.MOBILE_ACCESS_AUDIENCE,
+  subject=env.MOBILE_OWNER_SUBJECT, hostId=env.MOBILE_HOST_ID, token=env.MOBILE_HOST_OWNER_TOKEN;
+ if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer||'')||
+  !/^[a-f0-9]{64}$/.test(audience||'')||typeof subject!=='string'||!subject.trim()||subject.length>256||
+  !/^[a-f0-9]{32}$/.test(hostId||'')||!/^[a-f0-9]{64}$/.test(token||'')||!env.HOSTS)return null;
+ return {issuer,audience,subject,hostId,token};
+};
+const jwtBytes=value=>{
+ if(!/^[A-Za-z0-9_-]+$/.test(value))throw Error('Invalid JWT encoding');
+ return Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(value.length/4)*4,'=')),c=>c.charCodeAt(0));
+};
+const jwtObject=value=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(jwtBytes(value)));
+const mobileJwks=new Map();
+export async function verifyMobileIdentity(request,config,remote=fetch){
+ try{
+  const assertion=request.headers.get('Cf-Access-Jwt-Assertion')||'';
+  if(!assertion||assertion.length>16000)return false;
+  const sections=assertion.split('.');if(sections.length!==3)return false;
+  const [head,body,sig]=sections;
+  const h=jwtObject(head), claims=jwtObject(body);
+  const now=Math.floor(Date.now()/1000);
+  if(h.alg!=='RS256'||typeof h.kid!=='string'||!h.kid||h.kid.length>256||h.crit!==undefined||
+   claims.iss!==config.issuer||claims.sub!==config.subject||
+   !Array.isArray(claims.aud)||!claims.aud.includes(config.audience)||
+   !Number.isSafeInteger(claims.exp)||claims.exp<=now||
+   (claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf>now))||
+   claims.type!=='app')return false;
+  // Cloudflare rotates these keys; retain only a short in-memory cache.
+  let cached=mobileJwks.get(config.issuer);
+  if(!cached||cached.until<=Date.now()){
+   const result=await remote(config.issuer+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(8000)});
+   if(!result.ok)return false;
+   const data=await result.json();if(!Array.isArray(data.keys)||data.keys.length>12)return false;
+   cached={keys:data.keys,until:Date.now()+60000};mobileJwks.set(config.issuer,cached);
+  }
+  const jwk=cached.keys.find(k=>k.kid===h.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
+  if(!jwk)return false;
+  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  return await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,jwtBytes(sig),encoder.encode(head+'.'+body));
+ }catch{return false;}
+}
+const managedUuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+function mobilePayload(input){
+ if(!input||Array.isArray(input)||typeof input!=='object')return null;
+ const keys=Object.keys(input);
+ if(input.op==='create'){
+  if(keys.some(k=>!['op','edition','name','port','version','eula'].includes(k))||
+   !['java','bedrock'].includes(input.edition)||typeof input.name!=='string'||!input.name.trim()||
+   input.name.length>40||!Number.isInteger(input.port)||input.port<1024||input.port>65534||input.eula!==true||
+   (input.edition==='java'&&(typeof input.version!=='string'||!/^\d{1,5}(\.\d{1,5}){1,3}$/.test(input.version))))return null;
+  return {op:'create',edition:input.edition,name:input.name.trim(),port:input.port,eula:true,...(input.edition==='java'?{version:input.version}:{})};
+ }
+ if(!['start','stop'].includes(input.op)||keys.some(k=>!['op','id','eula'].includes(k))||
+  typeof input.id!=='string'||!(/^bds-[a-f0-9]{32}$/.test(input.id)||managedUuid(input.id)))return null;
+ return {op:input.op,id:input.id,eula:input.eula===true};
+}
+export async function mobileHost(request,env,remote=fetch){
+ const config=mobileConfig(env);
+ if(!config)return json({error:'Mobile hosting is not provisioned'},503);
+ if(!await verifyMobileIdentity(request,config,remote))return json({error:'Owner sign-in required'},401);
+ const url=new URL(request.url), path='/api/hosts/'+config.hostId;
+ const host=env.HOSTS.get(env.HOSTS.idFromName(config.hostId));
+ const forward=(suffix,method,payload)=>host.fetch(new Request('https://host'+path+suffix,{
+  method,headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},
+  ...(payload?{body:JSON.stringify(payload)}:{})
+ }));
+ if(url.pathname==='/api/mobile-host/status'&&request.method==='GET'){
+  const response=await forward('','GET');
+  if(!response.ok)return json({error:'Host not available'},response.status===410?410:502);
+  const state=await response.json(), snap=state.snapshot||{};
+  const hosting=snap.hosting&&Array.isArray(snap.hosting.servers)?{
+   bedrock:snap.hosting.bedrock===true,
+   servers:snap.hosting.servers.slice(0,42).map(v=>({id:v.id,name:v.name,edition:v.edition,port:v.port,running:v.running===true,readiness:v.readiness||'unverified'}))
+  }:null;
+  return json({online:state.online===true,hostName:state.name,hosting,
+   commands:(state.commands||[]).filter(c=>c.action==='hosting-control').slice(-30).map(c=>({
+    id:c.id,status:c.status,error:c.error||null,jobId:c.result?.jobId||null,
+    job:(snap.jobs||[]).filter(j=>j.id===c.result?.jobId).map(({id,status,message})=>({id,status,message}))[0]||null
+   }))});
+ }
+ if(url.pathname==='/api/mobile-host/commands'&&request.method==='POST'){
+  if(request.headers.get('Origin')!==url.origin||request.headers.get('X-Blocklink-Mobile')!=='1'||
+   !request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Origin denied'},403);
+  let input;try{input=await body(request);}catch{return json({error:'Invalid request'},400)}
+  const payload=mobilePayload(input?.payload);
+  if(!payload||!managedUuid(input?.id)||
+   Object.keys(input).some(k=>!['id','payload'].includes(k)))return json({error:'Unsupported command'},400);
+  const response=await forward('','GET');if(!response.ok)return json({error:'Host not available'},502);
+  const state=await response.json();
+  if(state.online!==true||!state.snapshot?.hosting)return json({error:'Host offline or update required'},409);
+  const result=await forward('/commands','POST',{id:input.id,action:'hosting-control',payload});
+  if(!result.ok)return json({error:'Command not accepted'},result.status);
+  const cmd=await result.json();return json({id:cmd.id,status:cmd.status},result.status);
+ }
+ return json({error:'Unsupported route'},405);
+}
+
 // Management identities are separate from multiplayer invitations.
-const managedActions = new Set(['create','install','launch','stop','console','logs','configure','publish',
+const managedActions = new Set(['hosting-control','create','install','launch','stop','console','logs','configure','publish',
   'mod-add','mod-remove','mod-toggle','world-list','world-backups','world-backup','world-backup-restore',
   'world-activate','verify','server-files','server-file-read','server-file-write','server-mods']);
 export class ManagedHost {
