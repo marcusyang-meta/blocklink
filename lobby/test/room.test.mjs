@@ -45,3 +45,39 @@ test('real Worker runtime: private room, signaling, credentials gating and close
     assert.deepEqual(attempts.map(r=>r.status).sort(),[201,201,429]);
   } finally {for (const ws of sockets) try {ws.close();} catch {} await mf.dispose();}
 });
+
+test('signed-in room creation verifies a single-use Minecraft session without host credentials', async () => {
+  const id='b'.repeat(32), name='Player';
+  let expected, checks=0;
+  const mf=new Miniflare({modules:true,script:await readFile(new URL('../src/worker.js',import.meta.url),'utf8'),
+    compatibilityDate:'2026-07-01',durableObjects:{ROOMS:{className:'Room',useSQLite:true}},
+    bindings:{PLAYER_ROOMS:'true',LOCAL_TEST:'true'},
+    outboundService:async request=>{
+      const url=new URL(request.url);
+      assert.equal(url.origin+url.pathname,'https://sessionserver.mojang.com/session/minecraft/hasJoined');
+      assert.equal(url.searchParams.get('username'),name);
+      assert.equal(url.searchParams.get('serverId'),expected);
+      assert.equal(request.headers.has('authorization'),false);
+      checks++;
+      return Response.json({id,name});
+    }});
+  try {
+    const post=(path,data)=>mf.dispatchFetch('https://lobby/api/rooms'+path,{method:'POST',body:JSON.stringify(data)});
+    const proof=async()=>{
+      const {challenge}=await (await post('/challenge',{})).json();
+      const nonce='a'.repeat(16);
+      expected='b10c'+challenge+nonce;
+      return {challenge,nonce,name,id};
+    };
+    assert.equal((await post('',{})).status,401);
+    const first=await proof();
+    assert.equal((await post('',{proof:first})).status,201);
+    assert.equal((await post('',{proof:first})).status,401);
+    assert.equal(checks,1);
+    assert.equal((await post('',{proof:{...await proof(),id:'c'.repeat(32)}})).status,401);
+    assert.equal((await post('',{proof:await proof()})).status,201);
+    assert.equal((await post('',{proof:await proof()})).status,429);
+    for(let i=0;i<4;i++)await proof();
+    assert.equal((await post('/challenge',{})).status,429);
+  } finally {await mf.dispose()}
+});

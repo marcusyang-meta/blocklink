@@ -80,7 +80,8 @@ async fn http(base: &str, path: &str, token: &str, payload: Option<Value>) -> Re
     } else {
         client.get(url)
     };
-    let mut response = request.bearer_auth(token).send().await?;
+    let request = if token.is_empty() { request } else { request.bearer_auth(token) };
+    let mut response = request.send().await?;
     let status = response.status();
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {
@@ -386,14 +387,53 @@ pub(super) fn status(engine: &Engine) -> Value {
 }
 pub(super) fn configure(engine: &Engine, p: &Value) -> Result<Value> {
     let url = base_url(field(p, "url")?)?.to_string();
-    let key = p["hostKey"].as_str().unwrap_or("");
-    if !key.is_empty() {
-        keyring::Entry::new("Blocklink Lobby", &url)?.set_password(key)?;
-    }
     engine.settings.lock().unwrap()["lobbyUrl"] = json!(url);
     engine.save_settings()?;
     Ok(json!({"ok":true}))
 }
+fn session_id(challenge: &str, nonce: &str) -> Result<String> {
+    if challenge.len() != 20 || nonce.len() != 16 ||
+        !challenge.bytes().chain(nonce.bytes()).all(|b| b.is_ascii_hexdigit()) {
+        bail!("大厅验证失败，请重试")
+    }
+    Ok(format!("b10c{challenge}{nonce}"))
+}
+
+#[test]
+fn player_lobby_requires_a_valid_challenge_and_local_nonce() {
+    let challenge="a".repeat(20);
+    let nonce="b".repeat(16);
+    assert_eq!(session_id(&challenge,&nonce).unwrap(),format!("b10c{challenge}{nonce}"));
+    assert!(session_id("invalid",&nonce).is_err());
+    assert!(session_id(&challenge,"").is_err());
+}
+
+fn player_room(engine: &Engine, id: &str, base: &str) -> Result<Value> {
+    let mut payload = metadata(engine,id)?;
+    let current = engine.active_account(false)?;
+    if current.is_null() || current["offline"] == true { return Ok(json!({"useDirect":true})) }
+    let Ok(challenge) = runtime().block_on(http(base,"api/rooms/challenge","",Some(json!({})))) else {
+        return Ok(json!({"useDirect":true}));
+    };
+    let account = engine.active_account(true)?;
+    if account["id"] != current["id"] || account["offline"] == true { bail!("玩家已切换，请重试") }
+    let challenge = field(&challenge,"challenge")?;
+    let random = uuid::Uuid::new_v4().simple().to_string();
+    let nonce = &random[16..];
+    let server = session_id(challenge,nonce)?;
+    // Only Mojang receives the access token. Never follow redirects to another origin.
+    let result = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(12)).redirect(reqwest::redirect::Policy::none()).build()?
+        .post("https://sessionserver.mojang.com/session/minecraft/join")
+        .json(&json!({"accessToken":field(&account,"token")?,"selectedProfile":field(&account,"id")?,"serverId":server}))
+        .send()?;
+    if result.status().as_u16() != 204 { bail!("未能验证玩家，请重新登录后再试") }
+    let current = engine.active_account(false)?;
+    if current["id"] != account["id"] || current["offline"] == true { bail!("玩家已切换，请重试") }
+    payload["proof"] = json!({"challenge":challenge,"nonce":nonce,"id":account["id"],"name":account["name"]});
+    runtime().block_on(http(base,"api/rooms","",Some(payload)))
+}
+
 pub(super) fn create(engine: &Arc<Engine>, id: &str) -> Result<Value> {
     if engine.config(id)["server"] != true {
         bail!("请选择托管服务器")
@@ -402,12 +442,9 @@ pub(super) fn create(engine: &Arc<Engine>, id: &str) -> Result<Value> {
         .as_str()
         .context("请先在设置中配置 Cloudflare 大厅地址")?
         .to_owned();
+    let created = player_room(engine,id,&base)?;
+    if created["useDirect"] == true { return Ok(created) }
     close(engine, id)?;
-    let key = keyring::Entry::new("Blocklink Lobby", &base)?
-        .get_password()
-        .context("请先保存大厅开房凭据")?;
-    let created =
-        runtime().block_on(http(&base, "api/rooms", &key, Some(metadata(engine, id)?)))?;
     let room_id = field(&created, "id")?.to_owned();
     let invitation = format!(
         "{}invite/{}#{}",

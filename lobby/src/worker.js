@@ -37,7 +37,28 @@ export default {
         return response;
       }
       if (request.method === 'GET' && /^\/invite\/[a-f0-9]{32}$/.test(url.pathname)) return islandPage(request,true);
+      if (url.pathname === '/api/rooms/challenge' && request.method === 'POST' && env.PLAYER_ROOMS === 'true') {
+        const bucket = await digest(request.headers.get('CF-Connecting-IP') || 'local');
+        return env.ROOMS.get(env.ROOMS.idFromName('registry')).fetch(new Request('https://room/challenge', {method:'POST', body:JSON.stringify({bucket})}));
+      }
       if (url.pathname === '/api/rooms' && request.method === 'POST') {
+        if (env.PLAYER_ROOMS === 'true' && !bearer(request)) {
+          const {proof, ...input} = await body(request);
+          if (!proof || !/^[a-f0-9]{20}$/.test(proof.challenge) || !/^[a-f0-9]{16}$/.test(proof.nonce) ||
+              !/^[a-f0-9]{32}$/.test(proof.id) || typeof proof.name !== 'string' || !/^[a-zA-Z0-9_]{1,16}$/.test(proof.name))
+            return json({error:'请登录 Minecraft 后开房'},401);
+          const registry = env.ROOMS.get(env.ROOMS.idFromName('registry'));
+          const check = await registry.fetch(new Request('https://room/consume', {method:'POST',body:JSON.stringify({challenge:proof.challenge})}));
+          if (!check.ok) return check;
+          const verify = new URL('https://sessionserver.mojang.com/session/minecraft/hasJoined');
+          verify.searchParams.set('username',proof.name);
+          verify.searchParams.set('serverId','b10c'+proof.challenge+proof.nonce);
+          const result = await fetch(verify,{redirect:'error',signal:AbortSignal.timeout(8000)});
+          const profile = result.status===200 ? await result.json() : null;
+          if (profile?.id !== proof.id || profile?.name !== proof.name) return json({error:'未能验证玩家，请重新登录后再试'},401);
+          const ownerId = await digest(profile.id);
+          return registry.fetch(new Request('https://room/registry',{method:'POST',body:JSON.stringify({...metadata(input),ownerId})}));
+        }
         if (!env.LOBBY_HOST_KEY || await digest(bearer(request)) !== await digest(env.LOBBY_HOST_KEY)) return json({error: '开房凭据无效'}, 401);
         const input = metadata(await body(request));
         return env.ROOMS.get(env.ROOMS.idFromName('registry')).fetch(new Request('https://room/registry', {method: 'POST', body: JSON.stringify(input)}));
@@ -109,6 +130,27 @@ export class Room {
   }
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/challenge' || url.pathname === '/consume') {
+      const input = await body(request);
+      return this.ctx.blockConcurrencyWhile(async () => {
+        const now = Date.now();
+        const pending = (await this.ctx.storage.get('pending') || []).filter(p=>p.until>now);
+        if (url.pathname === '/consume') {
+          const found = pending.find(p=>p.challenge===input.challenge && !p.used);
+          if (!found) return json({error:'验证已过期，请重新开房'},401);
+          found.used=true;
+          await this.ctx.storage.put('pending',pending);
+          return json({ok:true});
+        }
+        if (pending.length>=128 || pending.filter(p=>p.bucket===input.bucket).length>=8)
+          return json({error:'请求频繁，请稍后再试'},429);
+        const challenge=secret().slice(0,20);
+        pending.push({challenge,bucket:input.bucket,until:now+60000});
+        await this.ctx.storage.put('pending',pending);
+        if ((await this.ctx.storage.getAlarm() ?? Infinity) > now+60000) await this.ctx.storage.setAlarm(now+60000);
+        return json({challenge});
+      });
+    }
     if (url.pathname === '/registry') {
       // A single registry bounds concurrent rooms even under parallel create requests.
       return this.ctx.blockConcurrencyWhile(async () => {
@@ -116,13 +158,16 @@ export class Room {
         const rooms = (await this.ctx.storage.get('rooms') || []).filter(r => r.expiresAt > now);
         if (request.method === 'DELETE') {const {id} = await body(request); await this.ctx.storage.put('rooms', rooms.filter(r => r.id !== id)); return json({ok: true});}
         if (rooms.length >= limit(this.env.MAX_ROOMS, 20, 1000)) return json({error: '大厅房间数已达上限，请等待旧房间结束'}, 429);
+        const input = await body(request);
+        const ownerId = input.ownerId;
+        if (ownerId && rooms.filter(r=>r.ownerId===ownerId).length>=2) return json({error:'请先关闭一个已有房间'},429);
         const id = secret().slice(0, 32), owner = secret(), invitation = secret();
         const expiresAt = now + limit(this.env.ROOM_TTL_SECONDS, 43200, 86400) * 1000;
-        const room = {id, metadata: metadata(await body(request)), ownerHash: await digest(owner), inviteHash: await digest(invitation), expiresAt};
+        const room = {id, metadata: metadata(input), ownerHash: await digest(owner), inviteHash: await digest(invitation), expiresAt};
         const result = await this.env.ROOMS.get(this.env.ROOMS.idFromName(id)).fetch(new Request('https://room/init', {method: 'POST', body: JSON.stringify(room)}));
         if (!result.ok) return json({error: '创建房间失败'}, 500);
-        rooms.push({id, expiresAt}); await this.ctx.storage.put('rooms', rooms);
-        await this.ctx.storage.setAlarm(Math.min(...rooms.map(r => r.expiresAt)));
+        rooms.push({id, expiresAt, ownerId}); await this.ctx.storage.put('rooms', rooms);
+        await this.ctx.storage.setAlarm(Math.min(await this.ctx.storage.getAlarm() ?? Infinity,...rooms.map(r => r.expiresAt)));
         return json({id, owner, invitation, expiresAt}, 201);
       });
     }
@@ -236,7 +281,9 @@ export class Room {
     if (!room) {
       const rooms = (await this.ctx.storage.get('rooms') || []).filter(r => r.expiresAt > Date.now());
       await this.ctx.storage.put('rooms', rooms);
-      if (rooms.length) await this.ctx.storage.setAlarm(Math.min(...rooms.map(r => r.expiresAt)));
+      const pending = (await this.ctx.storage.get('pending') || []).filter(p=>p.until>Date.now());
+      await this.ctx.storage.put('pending',pending);
+      if (rooms.length || pending.length) await this.ctx.storage.setAlarm(Math.min(...rooms.map(r => r.expiresAt),...pending.map(p=>p.until)));
       return;
     }
     if (room.expiresAt <= Date.now()) { for (const ws of this.sockets()) ws.close(1000, 'room expired'); await this.ctx.storage.deleteAll(); return; }

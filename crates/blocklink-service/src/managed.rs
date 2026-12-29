@@ -42,6 +42,9 @@ pub(super) fn list(engine:&Engine)->Result<Value>{
 pub(super) fn register(engine:&Engine,p:&Value)->Result<Value>{
     let _gate=engine.gate.lock().unwrap();
     let url=base(engine.settings.lock().unwrap()["lobbyUrl"].as_str().context("Configure the lobby first")?)?;
+    if let Some(key) = p["registrationKey"].as_str().filter(|k| !k.is_empty()) {
+        keyring::Entry::new("Blocklink Lobby", &url)?.set_password(key)?;
+    }
     let id=uuid::Uuid::new_v4().simple().to_string();
     let secret=||format!("{}{}",uuid::Uuid::new_v4().simple(),uuid::Uuid::new_v4().simple());
     let c=json!({"url":url,"ownerToken":secret(),"agentToken":secret()});

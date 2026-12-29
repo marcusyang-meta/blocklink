@@ -955,5 +955,10 @@
   "正在加载皮肤…": "Loading skin…",
   "暂时无法加载皮肤": "Couldn’t load your skin",
   "使用默认皮肤": "Default skin",
-  "刷新皮肤": "Refresh skin"
+  "刷新皮肤": "Refresh skin",
+  "登录 Minecraft 即可开房。使用默认大厅时无需设置。": "Sign in to Minecraft to host. The default lobby needs no setup.",
+  "远程主机注册（仅管理员）": "Remote host enrollment (admins only)",
+  "远程主机注册凭据": "Remote host registration credential",
+  "大厅暂不可用，已生成邀请码。请发给朋友，在「加入朋友」中粘贴即可。": "Lobby unavailable. Send this invite code to your friends to paste into Join a friend.",
+  "登录后可以分享大厅链接。如果大厅不可用，将自动生成邀请码。": "Sign in to share a lobby link. If the lobby is unavailable, an invite code will be created instead."
 }

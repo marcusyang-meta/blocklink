@@ -11,6 +11,7 @@ export function ManagedHosts(){
  useLocale();
  const [hosts,setHosts]=useState<Json[]>([]),[selected,setSelected]=useState(''),[state,setState]=useState<Json|null>(null);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[adding,setAdding]=useState(false),[deploying,setDeploying]=useState(false),[creating,setCreating]=useState(false),[revoke,setRevoke]=useState(false);
+ const [enrollment,setEnrollment]=useState('');
  const [migrating,migrate]=useState(false);
  const [name,setName]=useState(''),[connection,setConnection]=useState({host:'',port:22,username:'root',password:'',privateKey:'',passphrase:'',fingerprint:'',releaseTag:'v0.1.4',deploymentMode:'docker'});
  const [confirmed,setConfirmed]=useState(false),[instanceId,setInstanceId]=useState(''),[command,setCommand]=useState(''),[eula,setEula]=useState(false);
@@ -44,8 +45,8 @@ export function ManagedHosts(){
   <p className="hint">{t("当前预览支持 x86_64 Linux：Docker 或 systemd 部署。主机需要能连接 SSH，并能向外访问 HTTPS。")}</p>
   {error&&<div role="alert" className="alert"><ServiceMessage text={error}/></div>}
   {retry&&<div className="hint"><span>{t("提交结果尚未确认。重试会使用同一任务 ID，避免重复操作。")}</span><button className="button" disabled={busy} onClick={()=>pending.current&&transmit(pending.current)}>{t("重试提交")}</button></div>}
-  {adding&&<form className="panel settings-card" onSubmit={e=>{e.preventDefault();void perform(async()=>{let h;try{h=await api('managed-register',{name})}finally{const list=await loadHosts();if(list.length)setSelected(list[list.length-1].id)}setSelected(h.id);setAdding(false);setDeploying(true)})}}>
-   <h2>{t("添加主机")}</h2><label>{t("名称")}<input required maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><p>{t("使用启动器设置中保存的大厅地址和开房凭据注册管理身份。")}</p><button className="button primary" disabled={busy}>{t("继续")}</button>
+  {adding&&<form className="panel settings-card" onSubmit={e=>{e.preventDefault();void perform(async()=>{let h;try{h=await api('managed-register',{name,registrationKey:enrollment});setEnrollment('')}finally{const list=await loadHosts();if(list.length)setSelected(list[list.length-1].id)}setSelected(h.id);setAdding(false);setDeploying(true)})}}>
+   <h2>{t("添加主机")}</h2><details><summary>{t("远程主机注册（仅管理员）")}</summary><label>{t("远程主机注册凭据")}<input type="password" autoComplete="off" value={enrollment} placeholder={t("已保存时可留空")} onChange={e=>setEnrollment(e.target.value)}/></label></details><label>{t("名称")}<input required maxLength={80} value={name} onChange={e=>setName(e.target.value)}/></label><p>{t("使用启动器设置中保存的大厅地址和开房凭据注册管理身份。")}</p><button className="button primary" disabled={busy}>{t("继续")}</button>
   </form>}
   <div className="host-tabs" role="group" aria-label={t("选择主机")}>{hosts.map(h=><button className={'button '+(h.id===selected?'primary':'')} key={h.id} onClick={()=>{setSelected(h.id);setDeploying(false);setRevoke(false);setConnection(c=>({...c,password:'',privateKey:'',passphrase:'',fingerprint:''}));setConfirmed(false)}}>{h.name}</button>)}</div>
   {!hosts.length&&!adding&&<div className="empty"><h2>{t("还没有远程主机")}</h2><p>{t("先添加一台主机，再创建 Minecraft 服务器。")}</p></div>}

@@ -30,12 +30,12 @@ pnpm exec wrangler secret put TURN_KEY_API_TOKEN
 pnpm deploy
 ```
 
-`LOBBY_HOST_KEY` 是你生成的随机开房凭据；仅分给允许开房的人。普通朋友只需要邀请链接。不要把 Cloudflare 账户 API Token 当成开房凭据。
+`PLAYER_ROOMS=true` 允许已登录的玩家通过 Minecraft 会话验证开房，每人最多两个活跃房间。启动器只将游戏令牌发送给 Mojang。大厅使用一次性验证，朋友只需要邀请链接。`LOBBY_HOST_KEY` 仅供管理员注册远程主机和兼容旧客户端，不能分发给普通玩家。
 
 TURN_KEY_ID 和 TURN_KEY_API_TOKEN 来自 Cloudflare Realtime TURN 的专用密钥。生成接口：
 https://developers.cloudflare.com/realtime/turn/generate-credentials/
 
-部署成功后，将实际的 `https://blocklink-lobby.<你的子域>.workers.dev/` 地址与开房凭据填入启动器设置。开房凭据保存在系统凭据库。可以通过 Wrangler 配置自有域名。不要把 `.dev.vars`、`.wrangler`、API Token 或本机数据目录加入发布包。
+部署成功后，将实际的 `https://blocklink-lobby.<你的子域>.workers.dev/` 地址填入启动器设置。默认大厅不需要设置。可以通过 Wrangler 配置自有域名。不要把 `.dev.vars`、`.wrangler`、API Token 或本机数据目录加入发布包。
 
 首次部署并不等于真实 TURN 验收：需用两台不同网络的电脑测试正常连接，再强制只走 TURN 测试。Workers/DO 与 TURN 分别计费，免费额度不代表永久免费或无限带宽。部署者应在 Cloudflare 控制台设置用量通知并检查实际账单。
 
