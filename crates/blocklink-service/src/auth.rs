@@ -7,9 +7,13 @@ use std::{
 };
 /// Public identifier of Blocklink's own desktop application (not a secret).
 pub fn product_client_id() -> &'static str {
-    option_env!("BLOCKLINK_MICROSOFT_CLIENT_ID")
-        .unwrap_or("a8080fd5-fcd6-4dbf-811f-91d0f10759c9")
+    "a8080fd5-fcd6-4dbf-811f-91d0f10759c9"
 }
+#[test]
+fn verified_client_id_is_valid() {
+    assert!(!uuid::Uuid::parse_str(product_client_id()).unwrap().is_nil());
+}
+
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -96,7 +100,7 @@ fn account_switch_index_excludes_credentials(){
     assert!(valid_id("../other").is_err());
 }
 pub fn start(client_id: &str) -> Result<Value> {
-    if uuid::Uuid::parse_str(client_id).is_err(){bail!("微软登录暂未开放，请先使用本地玩家")}
+    if uuid::Uuid::parse_str(client_id).is_err(){bail!("微软登录配置有误，请更新 Blocklink 后重试")}
     let response=client()?
         .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")
         .form(&[
@@ -152,6 +156,7 @@ fn exchange(client_id: &str, ms: Value) -> Result<Value> {
     let xbox:Value=auth_response(c.post("https://user.auth.xboxlive.com/user/authenticate").json(&json!({"Properties":{"AuthMethod":"RPS","SiteName":"user.auth.xboxlive.com","RpsTicket":format!("d={}",field(&ms,"access_token")?)},"RelyingParty":"http://auth.xboxlive.com","TokenType":"JWT"})).send()?,"Xbox")?;
     let xsts:Value=auth_response(c.post("https://xsts.auth.xboxlive.com/xsts/authorize").json(&json!({"Properties":{"SandboxId":"RETAIL","UserTokens":[xbox["Token"]]},"RelyingParty":"rp://api.minecraftservices.com/","TokenType":"JWT"})).send()?,"Xbox")?;
     let mc:Value=auth_response(c.post("https://api.minecraftservices.com/authentication/login_with_xbox").json(&json!({"identityToken":format!("XBL3.0 x={};{}",field(&xsts["DisplayClaims"]["xui"][0],"uhs")?,field(&xsts,"Token")?)})).send()?,"Minecraft")?;
+    check_ownership(field(&mc, "access_token")?)?;
     let profile: Value = auth_response(c
         .get("https://api.minecraftservices.com/minecraft/profile")
         .bearer_auth(field(&mc, "access_token")?)
@@ -162,6 +167,32 @@ fn exchange(client_id: &str, ms: Value) -> Result<Value> {
         json!({"id":profile["id"],"name":profile["name"],"token":mc["access_token"],"refresh":ms["refresh_token"],"clientId":client_id,"expires":now()+mc["expires_in"].as_u64().unwrap_or(3600)}),
     )
 }
+fn owns_java(data: &Value) -> bool {
+    data["items"].as_array().is_some_and(|items| items.iter().any(|item|
+        matches!(item["name"].as_str(), Some("game_minecraft" | "product_minecraft"))
+    ))
+}
+fn check_ownership(token: &str) -> Result<()> {
+    if token.is_empty() || token == "0" { bail!("请先登录微软账户"); }
+    let entitlements = auth_response(client()?
+        .get("https://api.minecraftservices.com/entitlements/mcstore")
+        .bearer_auth(token).send()?, "Minecraft Java 版游戏授权")?;
+    if !owns_java(&entitlements) {
+        bail!("没有找到 Minecraft Java 版授权，请切换到拥有游戏的微软账户")
+    }
+    Ok(())
+}
+
+#[test]
+fn require_java_ownership() {
+    assert!(owns_java(&json!({"items":[{"name":"game_minecraft"}]})));
+    assert!(owns_java(&json!({"items":[{"name":"product_minecraft"}]})));
+    for data in [Value::Null,json!({}),json!({"items":[]}),json!({"items":[{"name":"other"}]})] {
+        assert!(!owns_java(&data));
+    }
+    assert!(check_ownership("0").is_err());
+}
+
 pub fn account(root: &Path) -> Result<Value> {
     let _guard=CHANGES.lock().unwrap();
     let e = active_entry(root)?;
@@ -169,6 +200,9 @@ pub fn account(root: &Path) -> Result<Value> {
         &e.get_password()
             .map_err(|_| anyhow::anyhow!("请先登录拥有 Minecraft Java 版的微软账户"))?,
     )?;
+    if a["offline"] == true || a["clientId"] != product_client_id() {
+        bail!("请重新登录微软账户")
+    }
     if a["expires"].as_u64().unwrap_or(0) < now() + 120 {
         let ms: Value = client()?
             .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/token")
@@ -186,6 +220,12 @@ pub fn account(root: &Path) -> Result<Value> {
         }
         a = exchange(field(&a, "clientId")?, ms)?;
         e.set_password(&serde_json::to_string(&a)?)?;
+    } else {
+        check_ownership(field(&a,"token")?)?;
+        let profile = auth_response(client()?.get("https://api.minecraftservices.com/minecraft/profile")
+            .bearer_auth(field(&a,"token")?).send()?, "游戏档案")?;
+        if field(&profile,"id")? != field(&a,"id")? { bail!("玩家档案已变更，请重新登录"); }
+        a["name"] = json!(field(&profile,"name")?);
     }
     Ok(a)
 }

@@ -22,7 +22,6 @@ jobs:
             label: macOS-Intel
     runs-on: ${{ matrix.os }}
     env:
-      BLOCKLINK_MICROSOFT_CLIENT_ID: ${{ vars.BLOCKLINK_MICROSOFT_CLIENT_ID }}
       APPIMAGE_EXTRACT_AND_RUN: '1'
     steps:
       - uses: actions/checkout@v4
@@ -85,7 +84,8 @@ jobs:
           exit "$result"
       - name: Cloud desktop rendering (Windows)
         if: runner.os == 'Windows'
-        continue-on-error: true
+        env:
+          BLOCKLINK_CHECK_DEVICE_FLOW: '1'
         timeout-minutes: 4
         run: python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop.exe --report cloud-checks/Windows.json
       - name: Cloud desktop rendering (macOS)

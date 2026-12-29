@@ -114,10 +114,7 @@ impl Engine {
             json!({"clientId":auth::product_client_id(),"instances":{}})
         };
         // Existing installations also adopt the product ID when upgrading.
-        if settings["clientId"].as_str().unwrap_or("").is_empty() {
-            let bundled=auth::product_client_id();
-            if uuid::Uuid::parse_str(bundled).is_ok(){settings["clientId"]=json!(bundled);}
-        }
+        settings["clientId"] = json!(auth::product_client_id());
         if settings["lobbyUrl"].as_str().is_none() {
             settings["lobbyUrl"] = json!("https://blocklink-lobby.junjie-f33.workers.dev/");
         }
@@ -200,7 +197,7 @@ impl Engine {
             }
         }
         Ok(
-            json!({"curseEnabled":curse::enabled(),"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
+            json!({"accountModes":2,"curseEnabled":curse::enabled(),"microsoftPlayers":auth::profiles(self.ws.root()),"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1,"instances":instances,"jobs":*self.jobs.lock().unwrap(),"account":self.active_account(false).map(|a| if a.is_null() { a } else { auth::public(&a) }).unwrap_or(Value::Null),"settings":*self.settings.lock().unwrap(),"root":self.ws.root(),"platform":format!("{} / {}",game::os(),game::arch()),"store":{"bytes":bytes,"count":count}}),
         )
     }
     fn job(self: &Arc<Self>, action: String, mut payload: Value) -> Value {
@@ -394,15 +391,7 @@ impl Engine {
             return Ok(json!({"id":id}));
         }
         if action=="clear-downloads" {return storage::clean(self,p);}
-        if action == "settings" {
-            let id = p["clientId"].as_str().unwrap_or("");
-            if !id.is_empty() {
-                uuid::Uuid::parse_str(id)?;
-            }
-            self.settings.lock().unwrap()["clientId"] = json!(id);
-            self.save_settings()?;
-            return Ok(json!({"saved":true}));
-        }
+        if action == "settings" { bail!("微软登录已内置，无需修改应用 ID"); }
         if action=="switch-player"{
             auth::select(self.ws.root(),field(p,"player")?)?;
             self.settings.lock().unwrap()["authMode"]=json!("microsoft");
@@ -1095,14 +1084,15 @@ pub fn prepare_service_update(root: &Path) -> Result<Value> {
     rpc_timeout(root, "prepare-app-update", json!({}), Duration::from_secs(5))
 }
 fn compatible_service(status: &Value) -> bool {
-    status["serviceVersion"].as_str() == Some(env!("CARGO_PKG_VERSION")) && status["serviceProtocol"] == 1
+    status["accountModes"] == 2 && status["serviceVersion"].as_str() == Some(env!("CARGO_PKG_VERSION")) && status["serviceProtocol"] == 1
 }
 #[test]
 fn service_compatibility_requires_version_and_protocol() {
     assert!(!compatible_service(&json!({})));
     assert!(!compatible_service(&json!({"serviceVersion":"0.0.0","serviceProtocol":1})));
     assert!(!compatible_service(&json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":2})));
-    assert!(compatible_service(&json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1})));
+    assert!(!compatible_service(&json!({"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1})));
+    assert!(compatible_service(&json!({"accountModes":2,"serviceVersion":env!("CARGO_PKG_VERSION"),"serviceProtocol":1})));
 }
 pub fn ensure_service(root: &Path) -> Result<()> {
     let probe = || rpc_timeout(root, "status", json!({}), Duration::from_secs(3));
