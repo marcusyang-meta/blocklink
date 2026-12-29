@@ -37,6 +37,7 @@ export default {
         if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return json({error:'WebSocket required'},426);
         const origin=request.headers.get('Origin');
         if(origin && origin!==url.origin)return json({error:'Origin denied'},403);
+        if(phone[2]==='desktop' && (!/^[a-f0-9]{32}$/.test(bearer(request)) || await digest(bearer(request))!==phone[1]))return json({error:'Pairing required'},403);
         const channel=env.ROOMS.get(env.ROOMS.idFromName('phone:'+phone[1]));
         return channel.fetch(new Request('https://room/phone/'+phone[2],{headers:{Upgrade:'websocket'}}));
       }

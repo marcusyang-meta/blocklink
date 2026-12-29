@@ -1,7 +1,7 @@
 //! Explicit, temporary pairing. No generic RPC forwarding or account data.
 use super::*;
 use futures_util::{SinkExt,StreamExt};
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Message,client::IntoClientRequest};
 use sha2::{Digest,Sha256};
 
 #[derive(Default)]
@@ -49,7 +49,9 @@ pub(super) fn pair(e:&Arc<Engine>,action:&str)->Result<Value>{
 async fn serve(e:&Arc<Engine>,code:&str)->Result<()>{
     let id=format!("{:x}",Sha256::digest(code.as_bytes()));
     let url=format!("wss://blocklink.jyang.dev/api/phone/{id}/desktop");
-    let (mut ws,_)=tokio::time::timeout(Duration::from_secs(12),tokio_tungstenite::connect_async(url)).await??;
+    let mut request=url.into_client_request()?;
+    request.headers_mut().insert("Authorization",format!("Bearer {code}").parse()?);
+    let (mut ws,_)=tokio::time::timeout(Duration::from_secs(12),tokio_tungstenite::connect_async(request)).await??;
     {
         let mut state=e.phone.lock().unwrap();
         if !state.valid(code){return Ok(())}

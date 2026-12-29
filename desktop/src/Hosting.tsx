@@ -28,6 +28,7 @@ export function Hosting(){
  const link='https://blocklink.jyang.dev/host/#'+phone?.code;
  return <div style={{overflowY:'auto',padding:'18px 24px 80px',height:'100%'}}>
  <h2>{t("开服中心")}</h2>
+ {navigator.userAgent.includes('Windows')&&<button className="button" onClick={()=>invoke('open_link',{url:'minecraft://openServersTab'}).catch(()=>note(t("请先安装 Minecraft for Windows")))}>{t("打开基岩版服务器列表")}</button>}
  <section className="panel settings-card">
  <h3>{t("手机开服")}</h3>
  <p>{t("手机可创建、启动和停止这台电脑上的服务器。配对有效期为 12 小时。只把链接发给自己。")}</p>

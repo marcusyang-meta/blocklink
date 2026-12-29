@@ -978,5 +978,7 @@
   "基岩版开服需要 Windows x64 或 Ubuntu x64。": "Bedrock hosting requires Windows x64 or Ubuntu x64.",
   "自动下载官方稳定版。朋友使用主机地址和 UDP 端口加入，外网连接需要主机网络支持。": "Downloads the official stable release. Join with the host address and UDP port. External access requires inbound connectivity.",
   "这里创建原版服务器。需要模组时，请在联机大厅新建。": "Creates a vanilla server. For mods, create one in Multiplayer.",
-  "版本": "Edition"
+  "版本": "Edition",
+  "打开基岩版服务器列表": "Open servers in Minecraft for Windows",
+  "请先安装 Minecraft for Windows": "Install Minecraft for Windows first"
 }

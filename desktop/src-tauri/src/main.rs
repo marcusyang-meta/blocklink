@@ -102,6 +102,9 @@ async fn save_diagnostic(app:tauri::AppHandle,text:String)->Result<bool,String>{
 #[tauri::command]
 fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
+    if cfg!(windows) && url == "minecraft://openServersTab" {
+        return app.opener().open_url(url,None::<&str>).map_err(|_|"请先安装 Minecraft for Windows".into());
+    }
     if ![
         "https://www.minecraft.net/eula",
         "https://microsoft.com/devicelogin",

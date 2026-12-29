@@ -1,10 +1,10 @@
 const $=id=>document.getElementById(id);
-let socket,timer,code='',busy=false,last='',watch;
+let fault=false,socket,timer,code='',busy=false,last='',watch;
 const note=text=>$('status').textContent=text;
 function leave(message){
  clearInterval(timer);clearTimeout(watch);
  if(socket){socket.onclose=null;socket.close();socket=null}
- code='';last='';busy=false;
+ code='';last='';busy=false;fault=false;
  $('pair').hidden=false;$('exit').hidden=$('panel').hidden=true;
  $('list').replaceChildren();$('create').hidden=true;$('add').hidden=false;$('agree').checked=false;
  note(message);
@@ -17,7 +17,9 @@ function send(data){
 function render(data){
  clearTimeout(watch);watch=setTimeout(()=>leave('主机响应超时，请重新连接。'),18000);
  busy=!!data.busy;
- if(data.error||data.failed)note('操作失败，请在电脑的「任务与下载」中查看原因。');
+ if(data.error||data.failed)fault=true;
+ if(data.accepted)fault=false;
+ if(fault)note('操作失败，请在电脑的「任务与下载」中查看原因。');
  else if(busy)note('主机正在处理，请稍候…');
  else if(data.servers)note('');
  if(!data.servers){send({op:'list'});return}

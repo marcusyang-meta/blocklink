@@ -148,6 +148,29 @@ pub(super) fn control(e:&Arc<Engine>,p:&Value)->Result<Value>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[cfg(target_os="linux")]
+    #[test] fn fixture_server_starts_and_receives_a_graceful_stop()->Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp=tempfile::tempdir()?;
+        let e=Arc::new(Engine::new(tmp.path())?);
+        let raw=uuid::Uuid::new_v4().simple().to_string();
+        let id=format!("bds-{raw}");
+        let dir=root(&e).join(raw);
+        fs::create_dir_all(&dir)?;
+        write_json(&dir.join("blocklink.json"),&json!({"port":19132,"name":"Sandbox"}))?;
+        fs::write(dir.join(binary()),"#!/bin/sh\nread command\n[ \"$command\" = stop ] && echo saved > stopped\n")?;
+        fs::set_permissions(dir.join(binary()),fs::Permissions::from_mode(0o700))?;
+        execute(&e,"bds-start",&json!({"id":id}),Arc::new(|_|{}))?;
+        assert_eq!(snapshot(&e)?["servers"][0]["running"],true);
+        control(&e,&json!({"op":"stop","id":id}))?;
+        for _ in 0..100 {
+            if !e.is_running(&id){break;}
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!e.is_running(&id));
+        assert_eq!(fs::read_to_string(dir.join("stopped"))?.trim(),"saved");
+        Ok(())
+    }
     #[test] fn source_and_properties(){
         let url="https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-1.26.2.0.zip";
         let links=|u:&str|json!({"result":{"links":[{"downloadType":"serverBedrockLinux","downloadUrl":u}]}});
