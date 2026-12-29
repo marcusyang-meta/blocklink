@@ -9,7 +9,7 @@ import time
 import urllib.request
 
 repo = os.environ["GH_REPO"]
-sha = os.environ["GITHUB_SHA"]
+sha = "23bc54e2da3d12d9d92aa6acabefce25917627e4"
 version = "0.1.5"
 tag = "v" + version
 conf = json.loads(Path("desktop/src-tauri/tauri.conf.json").read_text())
@@ -29,7 +29,9 @@ platforms = {}
 assets = []
 root = Path("release-files")
 for target, (label, ext) in targets.items():
-    folder = root / ("Blocklink-" + label)
+    matches = list((root / ("Blocklink-" + label)).rglob(f"update-{target}.json"))
+    assert len(matches) == 1, matches
+    folder = matches[0].parent
     item = json.loads((folder / f"update-{target}.json").read_text())
     name = f"Blocklink-update-{label}.{ext}"
     assert (item["file"], item["version"], item["target"]) == (name, version, target)
@@ -81,4 +83,18 @@ for attempt in range(15):
         print("Feed check pending:", type(exc).__name__, flush=True)
         if attempt == 14:
             raise
-        time.sleep(30)
+        time.sleep(8)
+
+for attempt in range(12):
+    try:
+        with urllib.request.urlopen(f"https://github.com/{repo}/releases/latest/download/latest.json", timeout=30) as response:
+            assert json.load(response) == feed
+        with urllib.request.urlopen(f"https://github.com/{repo}/releases/download/{tag}/Blocklink-Windows-x64.zip", timeout=90) as response:
+            assert hashlib.sha256(response.read()).hexdigest() == assets[1].read_text().split()[0]
+        print("Public Windows download and latest feed verified")
+        break
+    except Exception as exc:
+        print(type(exc).__name__)
+        if attempt == 11:
+            raise
+        time.sleep(10)

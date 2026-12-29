@@ -1,0 +1,35 @@
+name: Publish verified Blocklink 0.1.5
+on:
+  push:
+    branches: [release/publish-0.1.5]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check build source and results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/52431305021"
+          gh api "$run" | jq -e '.head_sha == "23bc54e2da3d12d9d92aa6acabefce25917627e4" and .head_branch == "main" and .event == "push"'
+          gh api "$run/jobs" | jq -e '[.jobs[] | select(.name|startswith("build (")) | .conclusion] == ["success","success","success"]'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52431305021
+          pattern: Blocklink-*
+          path: release-files
+      - run: |
+          find release-files -type f -printf '%p %s\n'
+          sudo apt-get update -qq && sudo apt-get install -y minisign
+      - name: Verify signatures, release packages and test downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/release-0.1.5.py
