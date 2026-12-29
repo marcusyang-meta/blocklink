@@ -20,8 +20,15 @@ pub fn now() -> u64 {
         .unwrap_or_default()
         .as_secs()
 }
-fn entry(root: &Path) -> Result<keyring::Entry> {
-    Ok(keyring::Entry::new(
+#[cfg(windows)]
+mod windows_credential;
+#[cfg(windows)]
+use windows_credential::AccountEntry;
+#[cfg(not(windows))]
+use keyring::Entry as AccountEntry;
+
+fn entry(root: &Path) -> Result<AccountEntry> {
+    Ok(AccountEntry::new(
         "app.blocklink.launcher",
         &format!("minecraft-{}", root.display()),
     )?)
@@ -48,12 +55,12 @@ fn index(root:&Path)->Result<Value>{
     }
     Ok(book)
 }
-fn profile_entry(root:&Path,book:&Value,id:&str)->Result<keyring::Entry>{
+fn profile_entry(root:&Path,book:&Value,id:&str)->Result<AccountEntry>{
     valid_id(id)?;
     if book["profiles"][id]["legacy"]==true{return entry(root)}
-    Ok(keyring::Entry::new("app.blocklink.launcher",&format!("player-{id}-{}",root.display()))?)
+    Ok(AccountEntry::new("app.blocklink.launcher",&format!("player-{id}-{}",root.display()))?)
 }
-fn active_entry(root:&Path)->Result<keyring::Entry>{
+fn active_entry(root:&Path)->Result<AccountEntry>{
     if !root.join("players.json").try_exists()?{return entry(root)}
     let book=index(root)?;
     profile_entry(root,&book,book["selected"].as_str().ok_or_else(||anyhow::anyhow!("请先登录"))?)
@@ -284,4 +291,30 @@ mod offline_tests {
             assert!(offline(name).is_err());
         }
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_long_session_switch_and_logout() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let first = format!("{:032x}", 1);
+    let second = format!("{:032x}", 2);
+    let player = |id: &str, name: &str| json!({
+        "name": name, "id": id, "clientId": product_client_id(),
+        "token": "test-access".repeat(640), "refresh": "test-refresh".repeat(400),
+        "expires": now() + 3600
+    });
+    remember(root, &player(&first, "Player1")).unwrap();
+    remember(root, &player(&second, "Player2")).unwrap();
+    select(root, &first).unwrap();
+    assert_eq!(status(root)["id"], first);
+    let index = std::fs::read_to_string(root.join("players.json")).unwrap();
+    assert!(!index.contains("test-access") && !index.contains("test-refresh"));
+    logout(root).unwrap();
+    assert!(status(root).is_null());
+    select(root, &second).unwrap();
+    assert_eq!(status(root)["id"], second);
+    logout(root).unwrap();
+    assert_eq!(profiles(root), json!([]));
 }
