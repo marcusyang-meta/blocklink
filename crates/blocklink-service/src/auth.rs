@@ -7,9 +7,13 @@ use std::{
 };
 /// Public identifier of Blocklink's own desktop application (not a secret).
 pub fn product_client_id() -> &'static str {
-    option_env!("BLOCKLINK_MICROSOFT_CLIENT_ID")
-        .unwrap_or("a8080fd5-fcd6-4dbf-811f-91d0f10759c9")
+    "a8080fd5-fcd6-4dbf-811f-91d0f10759c9"
 }
+#[test]
+fn verified_client_id_is_valid() {
+    assert!(!uuid::Uuid::parse_str(product_client_id()).unwrap().is_nil());
+}
+
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -96,7 +100,7 @@ fn account_switch_index_excludes_credentials(){
     assert!(valid_id("../other").is_err());
 }
 pub fn start(client_id: &str) -> Result<Value> {
-    if uuid::Uuid::parse_str(client_id).is_err(){bail!("微软登录暂未开放，请先使用本地玩家")}
+    if uuid::Uuid::parse_str(client_id).is_err(){bail!("微软登录配置有误，请更新 Blocklink 后重试")}
     let response=client()?
         .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")
         .form(&[

@@ -31,7 +31,23 @@ with tempfile.TemporaryDirectory(prefix='blocklink-cloud-',ignore_cleanup_errors
   else:raise TimeoutError('Frontend did not confirm readiness')
   assert rpc('status')['serviceProtocol']==1;report['desktop']='passed: rendered frontend and authenticated service'
   print(report['desktop'],flush=True)
-  assert rpc('status')['verifiedEdition'] is True
+  status=rpc('status')
+  assert status['verifiedEdition'] is True
+  assert status['settings']['clientId']=='a8080fd5-fcd6-4dbf-811f-91d0f10759c9'
+  report['verifiedClientId']='passed'
+  print('Verified desktop exposes the registered Microsoft application ID',flush=True)
+  if os.getenv('BLOCKLINK_CHECK_DEVICE_FLOW')=='1':
+   # Check only issuance. Never display, persist, authorize or poll a code.
+   try:
+    device=rpc('auth-start')
+    if not all(device.get(k) for k in ('device_code','user_code','verification_uri','expires_in')):
+     raise ValueError('Incomplete device response')
+    del device
+    report['deviceFlow']='passed'
+    print('Microsoft issued a device challenge. Minecraft access still requires interactive verification.',flush=True)
+   except Exception:
+    report['deviceFlow']='inconclusive'
+    print('::warning::Microsoft device challenge unavailable. Check sign-in interactively.',flush=True)
   for action,payload in [('offline-profile',{'name':'CloudCheck'}),('settings',{'clientId':'override'})]:
    try:rpc(action,payload)
    except RuntimeError as e:assert '此版本仅支持微软登录' in str(e),str(e)

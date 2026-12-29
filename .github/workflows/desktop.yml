@@ -22,7 +22,6 @@ jobs:
             label: macOS-Intel
     runs-on: ${{ matrix.os }}
     env:
-      BLOCKLINK_MICROSOFT_CLIENT_ID: ${{ vars.BLOCKLINK_MICROSOFT_CLIENT_ID }}
       APPIMAGE_EXTRACT_AND_RUN: '1'
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +68,8 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: xvfb-run -a dbus-run-session -- python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop --report cloud-checks/Linux.json
       - name: Cloud desktop rendering (Windows)
+        env:
+          BLOCKLINK_CHECK_DEVICE_FLOW: "1"
         if: runner.os == 'Windows'
         timeout-minutes: 4
         run: python scripts/cloud-desktop-smoke.py target/${{ matrix.target }}/release/blocklink-desktop.exe --report cloud-checks/Windows.json
