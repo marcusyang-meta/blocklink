@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-let busy=false,online=false,fetching=false,transmitting=false,last='',pending=null,lastStatus=null;
+let busy=false,online=false,fetching=false,transmitting=false,last='',pending=null,lastStatus=null,authExpired=false;
 const note=text=>$('status').textContent=text;
 const endpoint='/api/mobile-host/';
 function disable(){
@@ -13,8 +13,14 @@ try{const saved=JSON.parse(sessionStorage.getItem('blocklink-host-operation')||'
  if(saved&&typeof saved.id==='string'&&saved.payload&&['create','start','stop'].includes(saved.payload.op))pending=saved;
 }catch{}
 async function api(path,options={}){
- const r=await fetch(endpoint+path,{credentials:'same-origin',cache:'no-store',redirect:'error',...options});
- if(r.status===401||r.status===403)throw Error('登录已失效，请刷新页面重新验证身份。');
+ // Access returns an actionable 401 for an expired AJAX session when this
+ // header is present. Preserve the application's POST CSRF guard as well.
+ const r=await fetch(endpoint+path,{...options,credentials:'same-origin',cache:'no-store',redirect:'error',
+  headers:{...(options.headers||{}),'X-Requested-With':'XMLHttpRequest'}});
+ if(r.status===401||r.status===403){
+  authExpired=true;online=false;$('refresh').textContent='重新登录';disable();
+  throw Error('登录已失效或权限不足，请重新登录。');
+ }
  if(r.status===503)throw Error('手机开服尚未绑定独立主机，请完成一次服务器部署。');
  if(r.status===409)throw Error('主机离线或需要升级，请稍后刷新。');
  if(!r.ok){const error=Error('开服请求失败（'+r.status+'）。');error.invalid=r.status===400;throw error;}
@@ -64,12 +70,12 @@ function render(data){
  disable();
 }
 async function refresh(){
- if(fetching)return;fetching=true;
- try{render(await api('status'))}catch(e){online=false;note(e.message||'无法连接开服中心，请刷新页面。');disable();}
+ if(fetching||authExpired)return;fetching=true;
+ try{const data=await api('status');if(!authExpired)render(data)}catch(e){online=false;note(e.message||'无法连接开服中心，请刷新页面。');disable();}
  finally{fetching=false}
 }
 async function send(payload,retry=false){
- if(transmitting||!online||(!retry&&busy))return;
+ if(authExpired||transmitting||!online||(!retry&&busy))return;
  if(!retry){pending={id:crypto.randomUUID(),payload};savePending()}
  if(!pending)return;
  transmitting=true;busy=true;disable();$('task').textContent='正在提交任务…';
@@ -82,7 +88,7 @@ async function send(payload,retry=false){
 }
 function edition(){const java=$('edition').value==='java';$('java').hidden=!java;$('port').value=java?'25565':'19132'}
 $('edition').onchange=edition;
-$('refresh').onclick=()=>void refresh();
+$('refresh').onclick=()=>{if(authExpired)location.reload();else void refresh()};
 $('retry').onclick=()=>void send(null,true);
 $('add').onclick=()=>{$('create').hidden=false;$('add').hidden=true;$('create').scrollIntoView()};
 $('cancel').onclick=()=>{$('create').hidden=true;$('add').hidden=false};

@@ -96,7 +96,7 @@ test('mobile page drives create/start/stop directly, not pairing or game launch'
  const calls=[],commands=[],serverId='bds-'+'f'.repeat(32);
  const servers=[];
  const mockFetch=async(path,options={})=>{
-  calls.push({path,options});
+  calls.push({path,options});assert.equal(options.headers['X-Requested-With'],'XMLHttpRequest');assert.equal(options.redirect,'error');
   if(path==='/api/mobile-host/status')return Response.json({online:true,hostName:'Linux fixture',hosting:{bedrock:true,servers:servers.map(v=>({...v}))},commands});
   assert.equal(path,'/api/mobile-host/commands');assert.equal(options.method,'POST');assert.equal(options.credentials,'same-origin');assert.equal(options.headers['X-Blocklink-Mobile'],'1');
   const {id,payload}=JSON.parse(options.body);
@@ -120,5 +120,40 @@ test('mobile page drives create/start/stop directly, not pairing or game launch'
  element('list').children[0].children[1].onclick();await flush();
  assert.equal(servers[0].running,false);
  assert.deepEqual(calls.filter(x=>x.options.method==='POST').map(x=>JSON.parse(x.options.body).payload.op),['create','start','stop']);
+ assert.equal(session.has('blocklink-host-operation'),false);
+});
+
+test('expired Access session requests top-level login, no automatic resubmit, preserves pending ID after same-tab reload',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../public/host/app.js',import.meta.url),'utf8');
+ class Element{
+  constructor(){this.children=[];this.value='';this.options=[{},{}];this.hidden=false;this.checked=false;this.textContent='';}
+  querySelectorAll(){return []}append(...children){this.children.push(...children)}replaceChildren(){this.children=[]}scrollIntoView(){}
+ }
+ let expired=false,reloads=0;const session=new Map(),posts=[],calls=[];
+ const fetch=async(path,options)=>{
+  calls.push(path);assert.equal(options.headers['X-Requested-With'],'XMLHttpRequest');assert.equal(options.redirect,'error');
+  if(path.endsWith('/status'))return expired?new Response('',{status:401}):Response.json({online:true,hostName:'Fixture Linux',hosting:{bedrock:true,servers:[]},commands:posts.length>1?[{id:posts[0].id,status:'done'}]:[]});
+  assert.equal(options.headers['X-Blocklink-Mobile'],'1');posts.push(JSON.parse(options.body));
+  if(posts.length===1){expired=true;return new Response('',{status:401})}
+  return Response.json({id:posts[0].id},{status:202});
+ };
+ function boot(){
+  const elements=new Map();const element=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id)};
+  let poll;runInNewContext(source,{document:{getElementById:element,createElement:()=>new Element(),addEventListener(){},visibilityState:'visible'},
+   fetch,setInterval:fn=>{poll=fn},sessionStorage:{getItem:k=>session.get(k),setItem:(k,v)=>session.set(k,v),removeItem:k=>session.delete(k)},
+   location:{hash:'',pathname:'/host/',reload(){reloads++}},history:{replaceState(){}},crypto,confirm:()=>true});
+  return {element,poll:()=>poll()};
+ }
+ const flush=()=>new Promise(r=>setTimeout(r,20));let page=boot();await flush();
+ const e=page.element;e('edition').value='bedrock';e('name').value='Fixture';e('port').value='19132';e('agree').checked=true;
+ e('create').onsubmit({preventDefault(){}});await flush();
+ assert.equal(posts.length,1);assert.match(e('status').textContent,/重新登录/);assert.equal(e('refresh').textContent,'重新登录');
+ const pending=JSON.parse(session.get('blocklink-host-operation'));assert.equal(pending.id,posts[0].id);
+ const before=calls.length;page.poll();await flush();assert.equal(calls.length,before);
+ e('refresh').onclick();assert.equal(reloads,1);assert.equal(posts.length,1);
+ expired=false;page=boot();await flush();
+ assert.equal(posts.length,1);assert.equal(page.element('retry').hidden,false);
+ page.element('retry').onclick();await flush();assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);
  assert.equal(session.has('blocklink-host-operation'),false);
 });

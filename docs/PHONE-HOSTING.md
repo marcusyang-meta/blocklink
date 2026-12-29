@@ -29,6 +29,7 @@
 ## 独立验收（发布前必须全部区分）
 
 - 合法所有者在手机页面创建、启停，其他账号/未登录、伪造签名或不同受众请求均不得获得管理权限。
+- 真实 Access 边缘的会话过期：手机 AJAX 请求提供 Cloudflare 推荐的标头，收到 401/403 后提示重新登录；同标签页刷新后保留未确认请求 ID，不自动重新提交，手动重试不产生重复任务。边缘策略仍需部署后验证。[官方 AJAX 说明](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#ajax)。
 - Windows 不运行，Linux agent 仍可接受命令，手机断开页面不终止服务，重复请求不重复创建。
 - 基岩版启动等待日志证据，提前退出失败；Java 进程/基岩版日志都不等于可公网加入，使用匹配游戏客户端从另一台设备测试真实 UDP/TCP 加入。
 - 未配置真实 Access 应用、已授权的独立主机或真实游戏客户端时，所有测试只在隔离夹具中执行，不宣传为已上线或可真实跨网开服。
