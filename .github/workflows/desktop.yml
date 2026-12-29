@@ -14,10 +14,10 @@ jobs:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             label: Linux-x64
-          - os: macos-15
+          - os: macos-26
             target: aarch64-apple-darwin
             label: macOS-Apple-Silicon
-          - os: macos-15-intel
+          - os: macos-26-intel
             target: x86_64-apple-darwin
             label: macOS-Intel
     runs-on: ${{ matrix.os }}
@@ -130,3 +130,26 @@ jobs:
             target/${{ matrix.target }}/release/blocklink-service*
             target/${{ matrix.target }}/release/blocklink.exe
             target/${{ matrix.target }}/release/blocklink
+
+  publish-015:
+    name: Publish signed 0.1.5
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '3c78b45d0dad87448546ba61c11a552d4e513b78'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Blocklink-*
+          path: release-files
+      - run: sudo apt-get update -qq && sudo apt-get install -y minisign
+      - name: Validate all four signatures, publish and verify the live updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/release-0.1.5.py
