@@ -4,6 +4,8 @@
 
 ## 部署前置条件（只需配置一次，手机无需操作）
 
+**基岩版运行环境：** Mojang 官方 Linux BDS 支持 x86_64 Ubuntu 22.04 LTS 或更新版本，其他发行版不在官方支持范围内。[官方系统要求](https://www.minecraft.net/en-us/download/server/bedrock)。当前开服能力标识仅检查构建平台和 CPU 架构，不代表已经验证 Linux 发行版或依赖。使用 Docker 时以实际运行 agent/BDS 的容器或运行环境为准，而不是宿主机的发行版。Java 开服不受此 BDS 条件限制。
+
 现有 ManagedHost 已使用独立的管理所有者凭据和 Linux agent 凭据，通过 Cloudflare Worker 转发有限的管理命令。新移动入口复用该通道，不公开 Linux 主机的管理接口、不允许控制客户端或任意 RPC，也不把所有者凭据发送到手机。
 
 部署管理员须先使用现有受控的远程主机注册/部署流程（或现有独立 Linux 托管主机），确认 host ID、所有权、agent 在线、Windows 无需运行。不要为此新开付费主机，也不要接管原有存档。
@@ -31,5 +33,6 @@
 - 合法所有者在手机页面创建、启停，其他账号/未登录、伪造签名或不同受众请求均不得获得管理权限。
 - 真实 Access 边缘的会话过期：手机 AJAX 请求提供 Cloudflare 推荐的标头，收到 401/403 后提示重新登录；同标签页刷新后保留未确认请求 ID，不自动重新提交，手动重试不产生重复任务。边缘策略仍需部署后验证。[官方 AJAX 说明](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#ajax)。
 - Windows 不运行，Linux agent 仍可接受命令，手机断开页面不终止服务，重复请求不重复创建。
+- 第一次真实基岩版验收使用已授权的隔离 Ubuntu 22.04 LTS 或更新的 x86_64 运行环境，记录该运行环境的发行版与版本及服务端启动日志；Fedora 上的 Java 测试不能替代 BDS 验收。
 - 基岩版启动等待日志证据，提前退出失败；Java 进程/基岩版日志都不等于可公网加入，使用匹配游戏客户端从另一台设备测试真实 UDP/TCP 加入。
 - 未配置真实 Access 应用、已授权的独立主机或真实游戏客户端时，所有测试只在隔离夹具中执行，不宣传为已上线或可真实跨网开服。

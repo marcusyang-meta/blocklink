@@ -2,7 +2,7 @@
 <body><main><header><img src="/host/icon.svg" width="36" alt="">Blocklink <span>开服</span><button id="refresh">刷新</button></header>
 <div role="status" id="status">正在检查独立主机…</div>
 <section hidden id="panel"><h1>我的服务器</h1><p id="info"></p><div id="list"></div><p id="task" role="status"></p><button hidden id="retry">重试同一个请求</button><button id="add" class="main">＋ 新建服务器</button>
-<form hidden id="create"><h2>新建服务器</h2><label>版本<select id="edition"><option value="bedrock">基岩版 · 官方稳定版</option><option value="java">Java 版 · 原版</option></select></label>
+<form hidden id="create"><h2>新建服务器</h2><label>版本<select id="edition" aria-describedby="bedrock-requirements"><option value="bedrock">基岩版 · 官方稳定版</option><option value="java">Java 版 · 原版</option></select><small id="bedrock-requirements">Linux 基岩服要求 x86_64 Ubuntu 22.04 LTS 或更新版本；其他发行版不在官方支持范围内。Java 版不受此限制。</small></label>
 <label id="java" hidden>游戏版本<input id="version" value="1.21.1" maxlength="23"></label><label>服务器名称<input required maxlength="40" id="name" placeholder="朋友的小岛"></label>
 <label>游戏端口<input type="number" inputmode="numeric" id="port" value="19132" required min="1024" max="65534"></label>
 <label class="terms"><input id="agree" type="checkbox" required>我已阅读并同意 <a href="https://www.minecraft.net/eula" target="_blank" rel="noreferrer">Minecraft EULA</a></label>
