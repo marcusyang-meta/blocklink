@@ -25,6 +25,7 @@ mod care;
 mod storage;
 mod finder;
 mod wardrobe;
+mod hosting;
 mod curse;
 mod download_options;
 mod gallery;
@@ -165,6 +166,7 @@ impl Engine {
             }
             c.remove(id);
             drop(c);
+            if id.starts_with("bds-"){return false}
             care::exited(self,id,status.success());
             if let Some(peer) = self.peer.lock().unwrap().as_ref() {
                 peer.close_bridge(id);
@@ -313,6 +315,7 @@ impl Engine {
         Ok(())
     }
     fn execute(self: &Arc<Self>, action: &str, p: &Value, report: game::Reporter) -> Result<Value> {
+        if matches!(action,"bds-create"|"bds-start"){return hosting::execute(self,action,p,report)}
         if action=="crafty-preview"||action=="crafty-copy"{return provision::migrate(self,p,action=="crafty-copy",report)}
         if action == "managed-deploy" { return provision::deploy(self, p, report); }
         if ["instance-delete", "instance-restore"].contains(&action) {
@@ -797,6 +800,7 @@ impl Engine {
         if self.shutting_down.load(std::sync::atomic::Ordering::SeqCst){bail!("The launcher is restarting for an update")}
         if action=="prepare-app-update" {
             let _gate=self.gate.try_lock().map_err(|_|anyhow::anyhow!("Wait for current tasks to finish before updating"))?;
+            if self.children.lock().unwrap().iter_mut().any(|(id,c)|id.starts_with("bds-") && !matches!(c.try_wait(),Ok(Some(_)))){bail!("Stop Bedrock before updating")}
             let jobs=self.jobs.lock().unwrap();
             if jobs.iter().any(|j|j["status"]=="queued"||j["status"]=="running")||self.ws.instances()?.iter().any(|i|self.is_running(&i.instance_id)){bail!("Close running games and servers and finish downloads before updating")}
             self.shutting_down.store(true,std::sync::atomic::Ordering::SeqCst);
@@ -836,6 +840,7 @@ impl Engine {
             "home-art" => home::artwork(self,field(&p,"id")?),
             "world-list" => worlds::list(self, field(&p, "id")?),
             "world-scan" => worlds::scan(Path::new(field(&p, "path")?)),
+            "hosting" => hosting::control(self,&p),
             "lobby-status" => Ok(lobby::status(self)),
             "lobby-configure" => lobby::configure(self, &p),
             "lobby-close" => lobby::close(self, field(&p, "id")?),

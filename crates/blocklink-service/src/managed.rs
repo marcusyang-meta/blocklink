@@ -89,9 +89,17 @@ fn snapshot(engine:&Engine)->Result<Value>{
     let status=engine.status()?;
     let instances=status["instances"].as_array().context("Invalid status")?.iter().filter(|i|i["config"]["server"]==true).take(30).map(|i|json!({"instance":i["instance"],"running":i["running"],"installed":i["installed"],"port":i["config"]["port"],"care":i["config"]["care"],"published":i["published"]})).collect::<Vec<_>>();
     let jobs=status["jobs"].as_array().context("Invalid jobs")?.iter().rev().take(30).map(|j|json!({"id":j["id"],"instanceId":j["instanceId"],"action":j["action"],"status":j["status"],"message":j["message"].as_str().unwrap_or("").chars().take(512).collect::<String>(),"result":if ["create","world-backup","world-backup-restore"].contains(&j["action"].as_str().unwrap_or("")){j["result"].clone()}else{Value::Null}})).collect::<Vec<_>>();
-    Ok(json!({"version":env!("CARGO_PKG_VERSION"),"instances":instances,"jobs":jobs}))
+    Ok(json!({"version":env!("CARGO_PKG_VERSION"),"instances":instances,"jobs":jobs,"hosting":hosting::snapshot(engine)?}))
 }
 fn validate(engine:&Engine,action:&str,p:&mut Value)->Result<()>{
+    // Scoped hosting command shares the desktop create/start/stop handler.
+    // No phone-specific process, generic RPC or client instance access.
+    if action=="hosting-control" {
+        anyhow::ensure!(p.is_object()&&matches!(p["op"].as_str(),Some("create"|"start"|"stop")),"Invalid hosting command");
+        let keys=if p["op"]=="create"{&["op","edition","name","port","version","eula"][..]}else{&["op","id","eula"][..]};
+        anyhow::ensure!(p.as_object().unwrap().keys().all(|k|keys.contains(&k.as_str())),"Invalid hosting parameters");
+        return Ok(())
+    }
     let allowed=["create","install","launch","stop","console","logs","configure","publish","mod-add","mod-remove","mod-toggle","world-list","world-backups","world-backup","world-backup-restore","world-activate","verify","server-files","server-file-read","server-file-write","server-mods"];
     anyhow::ensure!(allowed.contains(&action)&&p.is_object(),"Action not permitted for a managed server");
     if action=="create"{anyhow::ensure!(engine.ws.instances()?.len()<30,"Managed host instance limit reached");p["server"]=json!(true);}
@@ -137,7 +145,7 @@ fn execute_once(engine:&Arc<Engine>,command:&Value)->Result<Value>{
     let action=field(command,"action")?;let mut p=command["payload"].clone();validate(engine,action,&mut p)?;
     // Record before dispatch. Never repeat an uncertain mutation after a crash.
     write_json(&path,&json!({"dispatching":true}))?;
-    let result=if action.starts_with("server-file")||action=="server-mods"{files(engine,action,&p)}else{engine.dispatch(action,p)};
+    let result=if action=="hosting-control"{hosting::control(engine,&p)}else if action.starts_with("server-file")||action=="server-mods"{files(engine,action,&p)}else{engine.dispatch(action,p)};
     let completion=match result{
         Ok(mut value)=>{if action=="logs"{value["text"]=json!(value["text"].as_str().unwrap_or("").chars().rev().take(8000).collect::<String>().chars().rev().collect::<String>());}
             if serde_json::to_vec(&value)?.len()>24000{json!({"id":id,"ok":false,"error":"Result too large for the management channel"})}else{json!({"id":id,"ok":true,"value":value})}},
@@ -186,6 +194,15 @@ pub(super) fn shutdown(engine:&Engine){
         assert!(base("http://example.com").is_err());assert!(base("https://user@example.com").is_err());assert!(validate(&e,"settings",&mut json!({})).is_err());assert!(validate(&e,"create",&mut json!({"javaPath":"/bin/sh"})).is_err());assert!(validate(&e,"create",&mut json!({"launchOptions":{}})).is_err());
         let mut p=json!({"name":"server","server":false});validate(&e,"create",&mut p)?;assert_eq!(p["server"],true);Ok(())
     }
+    #[test] fn managed_hosting_only_permits_desktop_server_workflow()->Result<()> {
+        let root=tempfile::tempdir()?;let e=Arc::new(Engine::new(root.path())?);
+        assert!(validate(&e,"hosting-control",&mut json!({"op":"console"})).is_err());
+        assert!(validate(&e,"hosting-control",&mut json!({"op":"start","id":"fixture","javaPath":"/bin/sh"})).is_err());
+        let command=json!({"id":uuid::Uuid::new_v4().to_string(),"action":"hosting-control","payload":{"op":"create","edition":"bedrock","name":"No EULA","port":19132}});
+        assert_eq!(execute_once(&e,&command)?["ok"],false);
+        assert!(validate(&e,"hosting-control",&mut json!({"op":"create","edition":"java","name":"World","port":25565,"version":"1.21.1","eula":true})).is_ok());
+        Ok(())
+    }
     #[test] fn lobby_origin_allows_https_and_loopback_http_only(){
         assert_eq!(base("https://lobby.example.com").unwrap(),"https://lobby.example.com/");
         assert_eq!(base("http://127.0.0.1:8787").unwrap(),"http://127.0.0.1:8787/");
@@ -197,7 +214,7 @@ pub(super) fn shutdown(engine:&Engine){
         let root=tempfile::tempdir()?;let e=Arc::new(Engine::new(root.path())?);let cmd=json!({"id":uuid::Uuid::new_v4().to_string(),"action":"create","payload":{"name":"Managed","minecraft":"1.21.1","loader":"vanilla","install":false}});
         let first=execute_once(&e,&cmd)?;assert_eq!(first["ok"],true);assert_eq!(execute_once(&e,&cmd)?,first);
         for _ in 0..100{if e.jobs.lock().unwrap().iter().all(|j|j["status"]=="done"){break}std::thread::sleep(Duration::from_millis(10));}assert_eq!(e.ws.instances()?.len(),1);
-        let snap=snapshot(&e)?;assert!(snap.get("settings").is_none());assert!(snap.get("account").is_none());
+        let snap=snapshot(&e)?;assert!(snap.get("settings").is_none());assert!(snap.get("account").is_none());assert_eq!(snap["hosting"]["servers"][0]["edition"],"java");
         let id=uuid::Uuid::new_v4().to_string();write_json(&root.path().join("managed-ledger").join(format!("{id}.json")),&json!({"dispatching":true}))?;let mut retry=cmd;retry["id"]=json!(id);assert_eq!(execute_once(&e,&retry)?["ok"],false);Ok(())
     }
     #[test] fn settings_edits_are_confined_and_detect_stale_writes()->Result<()>{

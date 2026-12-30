@@ -128,10 +128,10 @@ jobs:
             target/${{ matrix.target }}/release/blocklink.exe
             target/${{ matrix.target }}/release/blocklink
 
-  publish-017:
-    name: Publish signed 0.1.7
+  publish-018:
+    name: Publish signed 0.1.8
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '422e2c853688a6e697b4e054bedefe36d28732cf'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '3c906ccb143e7c385a24e7a7a10c3f2f0f988f7f'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -149,4 +149,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python3 scripts/release-0.1.7.py
+        run: python3 scripts/release-0.1.8.py

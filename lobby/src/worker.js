@@ -23,6 +23,19 @@ export default {
       const url = new URL(request.url);
       if (['GET','HEAD'].includes(request.method) && ['/','/en','/en/'].includes(url.pathname)) return islandPage(request);
       if (url.pathname==='/updates/latest.json' && request.method==='GET') return latestUpdate(request,env);
+      if (request.method==='GET' && ['/host','/host/','/host/index.html','/host/app.js','/host/app.css','/host/app.webmanifest','/host/icon.svg'].includes(url.pathname)) {
+        if(url.pathname==='/host')return Response.redirect(url.origin+'/host/',302);
+        const asset=await env.ASSETS.fetch(request);
+        const response=new Response(asset.body,asset);
+        response.headers.set('Referrer-Policy','no-referrer');
+        response.headers.set('X-Content-Type-Options','nosniff');
+        response.headers.set('Content-Security-Policy',"default-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        return response;
+      }
+      // The phone uses the same managed Linux host as desktop, not a live
+      // desktop WebSocket or a transferable pairing link.
+      if (url.pathname.startsWith('/api/phone/')) return json({error:'Pairing retired'},410);
+      if (url.pathname.startsWith('/api/mobile-host/')) return mobileHost(request,env);
       if (url.pathname === '/health') return json({service: 'blocklink-lobby', version: 1, turnConfigured: !!(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN)});
       if ((request.method === 'GET' || request.method === 'HEAD') && (['/', '/privacy', '/en', '/en/', '/en/privacy', '/updates/latest.json'].includes(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/downloads/'))) {
         if (!env.ASSETS) return json({error: '页面暂不可用'}, 503);
@@ -97,7 +110,7 @@ export async function latestUpdate(request,env,remote=fetch) {
       for(const tag of tags) {
         const result=await remote(`https://github.com/marcusyang-meta/blocklink/releases/download/${tag}/latest.json`,{signal:AbortSignal.timeout(10000)});reason=`asset-${result.status}`;if(!result.ok)continue;
         const feed=await result.json();
-        if(typeof feed.version!=='string'||!['windows-x86_64','darwin-aarch64','darwin-x86_64','linux-x86_64'].every(p=>typeof feed.platforms?.[p]?.signature==='string'&&feed.platforms[p].url?.startsWith('https://github.com/marcusyang-meta/blocklink/releases/download/')))continue;
+        if(typeof feed.version!=='string'||!['windows-x86_64','darwin-aarch64','linux-x86_64'].every(p=>typeof feed.platforms?.[p]?.signature==='string'&&feed.platforms[p].url?.startsWith('https://github.com/marcusyang-meta/blocklink/releases/download/')))continue;
         const response=Response.json(feed,{headers:{'Cache-Control':'public, max-age=300','X-Update-Source':'release'}});await cache?.put(key,response.clone());return response;
       }
     }
@@ -130,6 +143,7 @@ export class Room {
   }
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/phone/')) return json({error:'Pairing retired'},410);
     if (url.pathname === '/challenge' || url.pathname === '/consume') {
       const input = await body(request);
       return this.ctx.blockConcurrencyWhile(async () => {
@@ -251,6 +265,7 @@ export class Room {
     if (Date.now() - member.window > 10000) { member.window = Date.now(); member.count = 0; }
     if (++member.count > 150) { ws.close(1008, 'rate limit'); return; }
     member.lastSeen = Date.now(); ws.serializeAttachment(member);
+    if(member.phone){ws.close(1008,'Pairing retired');return;}
     const room = await this.info();
     if (!room) { ws.close(1000, 'room expired'); return; }
     let data; try { data = JSON.parse(message); } catch { ws.close(1008, 'invalid JSON'); return; }
@@ -270,6 +285,7 @@ export class Room {
   }
   async webSocketClose(ws, code, reason) {
     const identity = ws.deserializeAttachment();
+    if(identity?.phone){try{ws.close(1000,'Pairing retired')}catch{};return;}
     if (identity?.hash && !this.sockets().some(other => other !== ws && other.deserializeAttachment().id === identity.id)) await this.ctx.storage.delete('session:' + identity.hash);
     try { ws.close(code === 1006 ? 1001 : code, reason); } catch {}
     if (identity?.role === 'host' && !this.host()) for (const peer of this.sockets()) { peer.send(JSON.stringify({type: 'host-offline'})); peer.close(1001, 'host offline'); }
@@ -277,6 +293,10 @@ export class Room {
   }
   async webSocketError(ws) { await this.webSocketClose(ws, 1011, 'connection error'); }
   async alarm() {
+    if(this.sockets().some(ws=>ws.deserializeAttachment()?.phone)){
+      for(const ws of this.sockets())ws.close(1000,'Pairing expired');
+      return;
+    }
     const room = await this.ctx.storage.get('room');
     if (!room) {
       const rooms = (await this.ctx.storage.get('rooms') || []).filter(r => r.expiresAt > Date.now());
@@ -301,7 +321,7 @@ function islandPage(request,invite=false){
  const en=!invite&&(url.pathname.startsWith('/en')||(url.searchParams.get('lang')!=='zh'&&preferred?.lang==='en'));
  const t=(a,b)=>en?b:a;
  const preview=t('/assets/launcher-zh-CN.webp','/assets/launcher-en.webp');
- const git='https://github.com/marcusyang-meta/blocklink',release=git+'/releases/download/v0.1.3-preview.1/Blocklink-';
+ const git='https://github.com/marcusyang-meta/blocklink',release=git+'/releases/latest/download/Blocklink-';
  const logo='<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#15554c" d="M1 9 15 16V31L1 24Z"/><path fill="#112f38" d="m17 16 14-7v15l-14 7z"/><path fill="#17806a" d="m2 7 14-7 14 7-14 7z"/><path fill="#ffcf60" d="m11 7 5-2.5 5 2.5-5 2.5z"/></svg>';
  const arrow='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 2v13M6 10l6 6 6-6M3 16v5h18v-5"/></svg>';
  const html=`<!doctype html><html lang="${t('zh-CN','en')}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${invite?'加入朋友的世界':t('Blocklink · Minecraft Java 版启动器','Blocklink · Minecraft Java Edition launcher')}</title><style>*{box-sizing:border-box}body{margin:0;background:#102d33;color:#f6f8eb;font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif}a,button{color:inherit;text-decoration:none;font:inherit;cursor:pointer}button{background:none;border:none;padding:0}a:hover,button:hover{text-decoration:underline;text-underline-offset:5px}a:focus-visible,button:focus-visible{outline:3px solid #ff9747;outline-offset:6px}h1,h2,h3,p{margin:0}header{color:#112f38;position:relative;isolation:isolate;min-height:clamp(620px,52vw,900px);display:flex;flex-direction:column}canvas,.veil{position:absolute;inset:0;width:100%;height:100%;z-index:-2;image-rendering:pixelated}.veil{z-index:-1;background:linear-gradient(90deg,#deeffaaf,transparent 67%),radial-gradient(ellipse 56% 63% at 20% 46%,#e1f5fc 5%,#d7effad9 43%,transparent 80%),linear-gradient(transparent 86%,#102d33)}.wrap,nav,footer{width:min(86%,1260px);margin:auto}nav,footer,.row,.brand{display:flex;align-items:center;gap:26px}nav{padding:27px 0;font-weight:650;margin:0 auto;font-size:15px}.brand{margin-right:auto;gap:9px;font:900 26px/1 Arial,sans-serif;letter-spacing:-1.3px}.brand svg{width:34px;height:34px}.hero{padding:52px 0 115px}.eyebrow{font-size:12px;letter-spacing:2px;text-transform:uppercase;font-weight:800;display:flex;align-items:center;gap:10px}.eyebrow:before{content:'';width:10px;height:10px;background:#f98436;box-shadow:3px 3px #fbb967}h1{font-size:clamp(52px,5.75vw,92px);line-height:1.11;letter-spacing:-.065em;font-weight:900;margin:21px 0}h1 span{color:#10645d}.hero p{font-size:clamp(16px,1.28vw,21px);max-width:27em;font-weight:500}.row{flex-wrap:wrap;gap:18px;margin:28px 0 14px;font-weight:700}.cta{display:inline-flex;align-items:center;gap:14px;justify-content:center;border-radius:9px;padding:15px 24px;background:#123a3c;color:white;font-weight:750;box-shadow:0 5px 0 #081f29;transition:transform .18s}.cta:hover{transform:translateY(-3px);text-decoration:none;background:#17524f}.cta svg{width:20px;height:20px}.light{background:#ffce62;color:#122e33;box-shadow:0 5px #bd7929}.light:hover{background:#ffdb8c}.hero small{font-weight:600}.active{background:#ffffff63;padding:6px 15px;border-radius:30px}section{padding:78px 0}h2{font-size:clamp(29px,3.8vw,56px);letter-spacing:-.045em;line-height:1.2;margin-bottom:24px}.columns{display:grid;grid-template-columns:38% 56%;gap:6%;align-items:center}article{border-top:1px solid #ffffff30;padding:20px 0}h3{font-size:20px;margin-bottom:6px}article p,section p,footer{color:#bed3ce}img{display:block;width:100%;border-radius:13px;border:6px solid #46706a;box-shadow:0 22px 42px #001a2344}#download{border-top:1px solid #ffffff32}#download a:not(.cta),footer a{color:#ffda88}footer{padding:30px 0;border-top:1px solid #ffffff32;font-size:14px;flex-wrap:wrap}footer span{margin-right:auto}.invite{min-height:100svh}.invite h1{font-size:clamp(42px,5vw,78px)}#status{font-size:15px;min-height:52px;max-width:28em;margin-top:13px;font-weight:650}#save{font-size:14px;text-decoration:underline}.invite .hero{padding-bottom:60px}
@@ -310,12 +330,12 @@ function islandPage(request,invite=false){
  <div class="hero wrap"><div class="eyebrow">${invite?'Blocklink · 多人联机':t('Minecraft Java 版启动器','Minecraft Java Edition launcher')}</div>
  ${invite?`<h1>朋友邀请你<br><span>一起玩。</span></h1><p>打开启动器查看房间和模组，确认后再加入。</p><div class="row"><button id="launch" class="cta">打开 Blocklink ↗</button><button id="copy">复制邀请链接</button></div><button id="save">下载邀请文件</button><p id="status" role="status">请只打开来自可信朋友的邀请。</p>`:`
  <h1>${t('你的世界，<br><span>一起开玩。</span>','Your world.<br><span>Better together.</span>')}</h1><p>${t('装整合包、导入旧存档，或邀请朋友一起建造。<br>Blocklink 会自动准备游戏和 Java。','Install a modpack, bring a favorite save or invite friends. Blocklink sets up the game and Java for you.')}</p>
- <div class="row"><a id="primary" class="cta" href="/downloads/Blocklink.exe">${arrow}<span id="label">${t('下载 Windows 版','Get for Windows')}</span></a><a href="#preview">${t('看看界面','See the launcher')} ↓</a></div><small>${t('开发预览版','Preview build')} · <a href="#download">Windows / macOS / Linux</a></small>`}
+ <div class="row"><a id="primary" class="cta" href="${release}Windows-x64.zip">${arrow}<span id="label">${t('下载 Windows 版','Get for Windows')}</span></a><a href="#preview">${t('看看界面','See the launcher')} ↓</a></div><small>${t('开发预览版','Preview build')} · <a href="#download">Windows / macOS / Linux</a></small>`}
  </div></header>${invite?'':`<main class="wrap"><section id="preview" class="columns"><div id="play"><h2>${t('打开就能找到<br>上次玩的世界。','Pick up where<br>you left off.')}</h2>
  ${[[t('换个玩法','Try a modpack'),t('浏览 Modrinth 整合包，或导入朋友发来的 .mrpack 文件。','Explore Modrinth packs or import a friend’s .mrpack file.')],[t('带上旧存档','Bring your saves'),t('在「世界与存档」里选择原来的世界文件夹，导入一份独立副本。','Import a copy of an existing world from Worlds & saves.')],[t('邀请朋友','Invite friends'),t('在自己的电脑上开服，把房间链接发给朋友。游玩时房主需要保持在线。','Host a server on your computer and send the room link to friends. Stay online while they play.')]].map(([a,b],i)=>`<article ${i===2?'id="friends"':''}><h3>${a}</h3><p>${b}</p></article>`).join('')}</div><a href="${preview}"><img loading="lazy" style="height:auto" width="1280" height="800" src="${preview}" alt="${t('Blocklink 中文游戏库（示例存档）','Blocklink game library in English with sample worlds')}"></a></section>
  <section id="download"><h2>${t('下载 Blocklink','Get Blocklink')}</h2><p>${t('Windows 10 / 11 需要 WebView2。预览版未签名，macOS 尚未公证。微软登录仍在审核中。','Windows 10 / 11 requires WebView2. Previews are unsigned and not notarized. Microsoft sign-in is pending review.')}</p>
- <div class="row"><a class="cta light" href="/downloads/Blocklink.exe">${arrow} Windows x64</a><a href="${release}macOS-Apple-Silicon.zip">macOS · Apple Silicon ↓</a><a href="${release}macOS-Intel.zip">macOS · Intel ↓</a><a href="${release}Linux-x64.zip">Linux · x64 ↓</a></div>
- <div class="row"><a href="/downloads/Blocklink-Windows.zip">${t('Windows 完整压缩包','Windows ZIP')}</a><a href="/downloads/SHA256SUMS.txt">${t('文件校验值','Checksums')}</a><a href="${git}/releases">${t('所有版本','All releases')} ↗</a></div></section></main><footer id="help"><span>${t('独立启动器，与 Mojang 和微软无隶属关系。','Independent launcher. Not affiliated with Mojang or Microsoft.')}</span><a href="${git}/blob/main/docs/GETTING-STARTED${t('.zh-CN','')}.md">${t('使用指南','Guide')}</a><a href="${t('/privacy','/en/privacy')}">${t('隐私','Privacy')}</a><a href="${git}/issues/new/choose">${t('反馈','Feedback')}</a><a href="${git}">GitHub ↗</a></footer>`}
+ <div class="row"><a class="cta light" href="${release}Windows-x64.zip">${arrow} Windows x64</a><a href="${release}macOS-Apple-Silicon.zip">macOS · Apple Silicon ↓</a><a href="${release}Linux-x64.zip">Linux · x64 ↓</a></div>
+ <div class="row"><a href="${release}Windows-x64.zip">${t('Windows 完整压缩包','Windows ZIP')}</a><a href="${release}Windows-x64.zip.sha256">${t('文件校验值','Checksums')}</a><a href="${git}/releases">${t('所有版本','All releases')} ↗</a></div></section></main><footer id="help"><span>${t('独立启动器，与 Mojang 和微软无隶属关系。','Independent launcher. Not affiliated with Mojang or Microsoft.')}</span><a href="${git}/blob/main/docs/GETTING-STARTED${t('.zh-CN','')}.md">${t('使用指南','Guide')}</a><a href="${t('/privacy','/en/privacy')}">${t('隐私','Privacy')}</a><a href="${git}/issues/new/choose">${t('反馈','Feedback')}</a><a href="${git}">GitHub ↗</a></footer>`}
  <script>(function actions(){
  const id=k=>document.getElementById(k),loc=location;
  if(!id('launch')){
@@ -404,8 +424,110 @@ function islandPage(request,invite=false){
  return new Response(request.method==='HEAD'?null:html,{headers:{'Vary':'Accept-Language','Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}})
 }
 
+
+/* Mobile owner gateway: a verified Access identity is bound during one-time
+ * host provisioning; the broader managed-host owner credential NEVER reaches
+ * the browser. A Minecraft player identity is deliberately not used here. */
+const mobileConfig=env=>{
+ const issuer=env.MOBILE_ACCESS_ISSUER, audience=env.MOBILE_ACCESS_AUDIENCE,
+  subject=env.MOBILE_OWNER_SUBJECT, hostId=env.MOBILE_HOST_ID, token=env.MOBILE_HOST_OWNER_TOKEN;
+ if(!/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer||'')||
+  !/^[a-f0-9]{64}$/.test(audience||'')||typeof subject!=='string'||!subject.trim()||subject.length>256||
+  !/^[a-f0-9]{32}$/.test(hostId||'')||!/^[a-f0-9]{64}$/.test(token||'')||!env.HOSTS)return null;
+ return {issuer,audience,subject,hostId,token};
+};
+const jwtBytes=value=>{
+ if(!/^[A-Za-z0-9_-]+$/.test(value))throw Error('Invalid JWT encoding');
+ return Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(value.length/4)*4,'=')),c=>c.charCodeAt(0));
+};
+const jwtObject=value=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(jwtBytes(value)));
+const mobileJwks=new Map();
+export async function verifyMobileIdentity(request,config,remote=fetch){
+ try{
+  const assertion=request.headers.get('Cf-Access-Jwt-Assertion')||'';
+  if(!assertion||assertion.length>16000)return false;
+  const sections=assertion.split('.');if(sections.length!==3)return false;
+  const [head,body,sig]=sections;
+  const h=jwtObject(head), claims=jwtObject(body);
+  const now=Math.floor(Date.now()/1000);
+  if(h.alg!=='RS256'||typeof h.kid!=='string'||!h.kid||h.kid.length>256||h.crit!==undefined||
+   claims.iss!==config.issuer||claims.sub!==config.subject||
+   !Array.isArray(claims.aud)||!claims.aud.includes(config.audience)||
+   !Number.isSafeInteger(claims.exp)||claims.exp<=now||
+   (claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf>now))||
+   claims.type!=='app')return false;
+  // Cloudflare rotates these keys; retain only a short in-memory cache.
+  let cached=mobileJwks.get(config.issuer);
+  if(!cached||cached.until<=Date.now()){
+   const result=await remote(config.issuer+'/cdn-cgi/access/certs',{redirect:'error',signal:AbortSignal.timeout(8000)});
+   if(!result.ok)return false;
+   const data=await result.json();if(!Array.isArray(data.keys)||data.keys.length>12)return false;
+   cached={keys:data.keys,until:Date.now()+60000};mobileJwks.set(config.issuer,cached);
+  }
+  const jwk=cached.keys.find(k=>k.kid===h.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
+  if(!jwk)return false;
+  const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  return await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,jwtBytes(sig),encoder.encode(head+'.'+body));
+ }catch{return false;}
+}
+const managedUuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+function mobilePayload(input){
+ if(!input||Array.isArray(input)||typeof input!=='object')return null;
+ const keys=Object.keys(input);
+ if(input.op==='create'){
+  if(keys.some(k=>!['op','edition','name','port','version','eula'].includes(k))||
+   !['java','bedrock'].includes(input.edition)||typeof input.name!=='string'||!input.name.trim()||
+   input.name.length>40||!Number.isInteger(input.port)||input.port<1024||input.port>65534||input.eula!==true||
+   (input.edition==='java'&&(typeof input.version!=='string'||!/^\d{1,5}(\.\d{1,5}){1,3}$/.test(input.version))))return null;
+  return {op:'create',edition:input.edition,name:input.name.trim(),port:input.port,eula:true,...(input.edition==='java'?{version:input.version}:{})};
+ }
+ if(!['start','stop'].includes(input.op)||keys.some(k=>!['op','id','eula'].includes(k))||
+  typeof input.id!=='string'||!(/^bds-[a-f0-9]{32}$/.test(input.id)||managedUuid(input.id)))return null;
+ return {op:input.op,id:input.id,eula:input.eula===true};
+}
+export async function mobileHost(request,env,remote=fetch){
+ const config=mobileConfig(env);
+ if(!config)return json({error:'Mobile hosting is not provisioned'},503);
+ if(!await verifyMobileIdentity(request,config,remote))return json({error:'Owner sign-in required'},401);
+ const url=new URL(request.url), path='/api/hosts/'+config.hostId;
+ const host=env.HOSTS.get(env.HOSTS.idFromName(config.hostId));
+ const forward=(suffix,method,payload)=>host.fetch(new Request('https://host'+path+suffix,{
+  method,headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},
+  ...(payload?{body:JSON.stringify(payload)}:{})
+ }));
+ if(url.pathname==='/api/mobile-host/status'&&request.method==='GET'){
+  const response=await forward('','GET');
+  if(!response.ok)return json({error:'Host not available'},response.status===410?410:502);
+  const state=await response.json(), snap=state.snapshot||{};
+  const hosting=snap.hosting&&Array.isArray(snap.hosting.servers)?{
+   bedrock:snap.hosting.bedrock===true,
+   servers:snap.hosting.servers.slice(0,42).map(v=>({id:v.id,name:v.name,edition:v.edition,port:v.port,running:v.running===true,readiness:v.readiness||'unverified'}))
+  }:null;
+  return json({online:state.online===true,hostName:state.name,hosting,
+   commands:(state.commands||[]).filter(c=>c.action==='hosting-control').slice(-30).map(c=>({
+    id:c.id,status:c.status,error:c.error||null,jobId:c.result?.jobId||null,
+    job:(snap.jobs||[]).filter(j=>j.id===c.result?.jobId).map(({id,status,message})=>({id,status,message}))[0]||null
+   }))});
+ }
+ if(url.pathname==='/api/mobile-host/commands'&&request.method==='POST'){
+  if(request.headers.get('Origin')!==url.origin||request.headers.get('X-Blocklink-Mobile')!=='1'||
+   !request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Origin denied'},403);
+  let input;try{input=await body(request);}catch{return json({error:'Invalid request'},400)}
+  const payload=mobilePayload(input?.payload);
+  if(!payload||!managedUuid(input?.id)||
+   Object.keys(input).some(k=>!['id','payload'].includes(k)))return json({error:'Unsupported command'},400);
+  const response=await forward('','GET');if(!response.ok)return json({error:'Host not available'},502);
+  const state=await response.json();
+  if(state.online!==true||!state.snapshot?.hosting)return json({error:'Host offline or update required'},409);
+  const result=await forward('/commands','POST',{id:input.id,action:'hosting-control',payload});
+  if(!result.ok)return json({error:'Command not accepted'},result.status);
+  const cmd=await result.json();return json({id:cmd.id,status:cmd.status},result.status);
+ }
+ return json({error:'Unsupported route'},405);
+}
+
 // Management identities are separate from multiplayer invitations.
-const managedActions = new Set(['create','install','launch','stop','console','logs','configure','publish',
+const managedActions = new Set(['hosting-control','create','install','launch','stop','console','logs','configure','publish',
   'mod-add','mod-remove','mod-toggle','world-list','world-backups','world-backup','world-backup-restore',
   'world-activate','verify','server-files','server-file-read','server-file-write','server-mods']);
 export class ManagedHost {
