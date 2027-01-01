@@ -649,7 +649,7 @@ function accountPage(content,headers={}) {
   <title>Blocklink</title><style>body{background:#10141c;color:#f5f8fc;font:16px/1.6 system-ui;margin:auto;padding:20px;max-width:460px}
   h1{font-size:24px}p{color:#bdc8d8}code,button,a{box-sizing:border-box;display:block;font:inherit;text-align:center;width:100%;border:none;border-radius:7px;margin:16px 0;padding:12px;color:#112310;background:#a3ed71;font-weight:700}
   code,a{background:#1b222e;color:#a3ed71}code{font-size:24px;letter-spacing:2px}</style><h1>Blocklink</h1>${content}</html>`,{headers:{
-    'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+    'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'same-origin',
     'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...headers
   }});
 }

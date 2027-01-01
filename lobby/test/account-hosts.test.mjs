@@ -82,6 +82,7 @@ test('Microsoft account gateway isolates player directories and reuses verified 
   const status = (c) => call('/api/mobile-host/status', c)
   const start = async () => {
     const r = await call('/login/start', '', {})
+    assert.equal(r.headers.get('referrer-policy'), 'same-origin')
     assert.doesNotMatch(await r.text(), /private-device/)
     assert.match(
       r.headers.get('Set-Cookie'),
@@ -113,6 +114,9 @@ test('Microsoft account gateway isolates player directories and reuses verified 
   })
   const register = (input) => call('/api/account/register', '', input)
   assert.equal((await call('/host/native')).headers.get('location'), '/login')
+  // no-referrer turns a browser form POST Origin into null, which must remain forbidden.
+  assert.equal((await call('/login')).headers.get('referrer-policy'), 'same-origin')
+  assert.equal((await call('/login/start', '', {}, {origin:'null'})).status, 403)
   assert.equal(
     (await call('/login/start', '', {}, { origin: 'https://other.test' }))
       .status,
