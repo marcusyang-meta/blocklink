@@ -21,8 +21,25 @@ export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if(env.PLAYER_HOSTS==='true' && (url.pathname==='/host/native'||url.pathname.startsWith('/api/mobile-host/')||
+        url.pathname.startsWith('/api/account/')||['/login','/login/start','/login/check','/login/select','/logout'].includes(url.pathname))){
+        const response=await accountRoute(request,env,url);
+        if(response)return response;
+      }
       if (['GET','HEAD'].includes(request.method) && ['/','/en','/en/'].includes(url.pathname)) return islandPage(request);
       if (url.pathname==='/updates/latest.json' && request.method==='GET') return latestUpdate(request,env);
+      // Empty same-origin document for the native client's account session.
+      // The mobile API verifies the owner independently on every request.
+      if (request.method === 'GET' && url.pathname === '/host/native') {
+        return new Response('<!doctype html><meta charset="utf-8"><title>Blocklink</title>', {
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'no-referrer',
+            'Content-Security-Policy': "default-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+          }
+        });
+      }
       if (url.pathname === '/health') return json({service: 'blocklink-lobby', version: 1, turnConfigured: !!(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN)});
       if ((request.method === 'GET' || request.method === 'HEAD') && (['/', '/privacy', '/en', '/en/', '/en/privacy', '/updates/latest.json'].includes(url.pathname) || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/downloads/'))) {
         if (!env.ASSETS) return json({error: '页面暂不可用'}, 503);
@@ -404,8 +421,85 @@ function islandPage(request,invite=false){
  return new Response(request.method==='HEAD'?null:html,{headers:{'Vary':'Accept-Language','Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}})
 }
 
+const managedUuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+export const mobileTools=new Set(['world-list','world-backups','world-backup','server-mods','verify']);
+export function mobileRows(c){
+ const r=c.result;
+ if(!r||c.status!=='done')return;
+ const text=v=>typeof v==='string'?v.slice(0,96):'';
+ if(c.action==='world-list'&&Array.isArray(r.worlds))return r.worlds.slice(0,50).map(w=>({title:text(w.name),detail:[text(w.minecraft),w.active?'当前世界':''].filter(Boolean).join(' · ')}));
+ if(c.action==='world-backups'&&Array.isArray(r.items))return r.items.slice(0,50).map(b=>({title:text(b.name),time:Number(b.createdAt)*1000}));
+ if(c.action==='server-mods'&&Array.isArray(r))return r.slice(0,50).map(m=>({title:text(m.modId),detail:text(m.version)}));
+}
+export function mobilePayload(input){
+ if(!input||Array.isArray(input)||typeof input!=='object')return null;
+ const keys=Object.keys(input);
+ if(mobileTools.has(input.op)&&managedUuid(input.id)&&keys.length===2)return {op:input.op,id:input.id};
+ if(input.op==='create'){
+  const options=keys.includes('loader')||keys.includes('memory');
+  if(options&&(input.edition!=='java'||!['vanilla','fabric','forge','neoforge','quilt'].includes(input.loader)||
+    !Number.isInteger(input.memory)||input.memory<512||input.memory>131072))return null;
+  if(keys.some(k=>!['op','edition','name','port','version','eula','loader','memory'].includes(k))||
+   !['java','bedrock'].includes(input.edition)||typeof input.name!=='string'||!input.name.trim()||
+   input.name.length>40||!Number.isInteger(input.port)||input.port<1024||input.port>65534||input.eula!==true||
+   (input.edition==='java'&&(typeof input.version!=='string'||!/^\d{1,5}(\.\d{1,5}){1,3}$/.test(input.version))))return null;
+  return {op:'create',edition:input.edition,name:input.name.trim(),port:input.port,eula:true,...(input.edition==='java'?{version:input.version}:{}),...(options?{loader:input.loader,memory:input.memory}:{})};
+ }
+ if(!['start','stop'].includes(input.op)||keys.some(k=>!['op','id','eula'].includes(k))||
+  typeof input.id!=='string'||!(/^bds-[a-f0-9]{32}$/.test(input.id)||managedUuid(input.id)))return null;
+ return {op:input.op,id:input.id,eula:input.eula===true};
+}
+// Call only after authenticating the owner. The preview harness uses an isolated
+// in-memory host and its own session. Production always validates Access above.
+export async function serveOwnerHosting(request,host,config){
+ const url=new URL(request.url), path='/api/hosts/'+config.hostId;
+ const forward=(suffix,method,payload)=>host.fetch(new Request('https://host'+path+suffix,{
+  method,headers:{Authorization:'Bearer '+config.token,'Content-Type':'application/json'},
+  ...(payload?{body:JSON.stringify(payload)}:{})
+ }));
+ if(url.pathname==='/api/mobile-host/status'&&request.method==='GET'){
+  const response=await forward('','GET');
+  if(!response.ok)return json({error:'Host not available'},response.status===410?410:502);
+  const state=await response.json(), snap=state.snapshot||{};
+  const hosting=snap.hosting&&Array.isArray(snap.hosting.servers)?{
+   bedrock:snap.hosting.bedrock===true,...(snap.hosting.javaOptions===1?{javaOptions:true}:{}),
+   servers:snap.hosting.servers.slice(0,42).map(v=>{
+    const i=v.edition==='java'&&snap.instances?.find(x=>x.instance?.instanceId===v.id)?.instance;
+    return {id:v.id,name:v.name,edition:v.edition,port:v.port,running:v.running===true,readiness:v.readiness||'unverified',
+     ...(i?{minecraft:i.minecraft,loader:i.loader?.kind,memory:i.runtime?.memoryMiB,tools:true}:{})};
+   })
+  }:null;
+  return json({online:state.online===true,hostName:state.name,hosting,...(config.scope?{scope:config.scope}:{}),
+   commands:(state.commands||[]).filter(c=>c.action==='hosting-control'||(c.mobile===true&&mobileTools.has(c.action))).slice(-30).map(c=>({
+    id:c.id,op:c.mobileOp||c.action,createdAt:c.createdAt,instanceId:c.instanceId,rows:mobileRows(c),status:c.status,error:c.error||null,jobId:c.result?.jobId||null,
+    job:(snap.jobs||[]).filter(j=>j.id===c.result?.jobId).map(({id,status,message})=>({id,status,message}))[0]||null
+   }))});
+ }
+ if(url.pathname==='/api/mobile-host/commands'&&request.method==='POST'){
+  if(request.headers.get('Origin')!==url.origin||request.headers.get('X-Blocklink-Mobile')!=='1'||
+   !request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Origin denied'},403);
+  let input;try{input=await body(request);}catch{return json({error:'Invalid request'},400)}
+  const payload=mobilePayload(input?.payload);
+  if(!payload||!managedUuid(input?.id)||
+   Object.keys(input).some(k=>!['id','payload'].includes(k)))return json({error:'Unsupported command'},400);
+  const response=await forward('','GET');if(!response.ok)return json({error:'Host not available'},502);
+  const state=await response.json();
+  if(state.online!==true||!state.snapshot?.hosting)return json({error:'Host offline or update required'},409);
+  if(payload.loader&&state.snapshot.hosting.javaOptions!==1)return json({error:'Host update required'},409);
+  const tool=mobileTools.has(payload.op);
+  if(tool){
+   const row=state.snapshot.hosting.servers.find(s=>s.id===payload.id&&s.edition==='java');
+   if(!row)return json({error:'Unknown Java server'},400);
+  }
+  const result=await forward('/commands','POST',{id:input.id,action:tool?payload.op:'hosting-control',payload:tool?{id:payload.id}:payload,mobile:true});
+  if(!result.ok)return json({error:'Command not accepted'},result.status);
+  const cmd=await result.json();return json({id:cmd.id,status:cmd.status},result.status);
+ }
+ return json({error:'Unsupported route'},405);
+}
+
 // Management identities are separate from multiplayer invitations.
-const managedActions = new Set(['create','install','launch','stop','console','logs','configure','publish',
+const managedActions = new Set(['hosting-control','create','install','launch','stop','console','logs','configure','publish',
   'mod-add','mod-remove','mod-toggle','world-list','world-backups','world-backup','world-backup-restore',
   'world-activate','verify','server-files','server-file-read','server-file-write','server-mods']);
 export class ManagedHost {
@@ -415,8 +509,36 @@ export class ManagedHost {
       try{return await this.handle(request);}catch{return json({error:'Invalid managed-host request'},400);}
     });
   }
+  async alarm(){
+    const session=await this.ctx.storage.get('session');
+    if(session && session.until<=Date.now())await this.ctx.storage.delete('session');
+    else if(session)await this.ctx.storage.setAlarm(session.until);
+  }
   async handle(request) {
-    const path=new URL(request.url).pathname;
+    let path=new URL(request.url).pathname;
+    if(path==='/_list')return json(await this.ctx.storage.get('hosts')||[]);
+    if(path==='/_register'){
+      const input=await body(request);
+      const hosts=await this.ctx.storage.get('hosts')||[];
+      const known=hosts.some(h=>h.id===input.id);
+      if(!known && hosts.length>=16)return json({},429);
+      const result=await internal(accountObject(this.env,input.id),'bind',input);
+      if(!result.ok)return result;
+      if(!known)await this.ctx.storage.put('hosts',[...hosts,{id:input.id,name:input.name}]);
+      return json({id:input.id},known?200:201);
+    }
+    if(path==='/_bind'){
+      const input=await body(request);
+      const host=await this.ctx.storage.get('host');
+      const ownerHash=await digest(input.ownerToken),agentHash=await digest(input.agentToken);
+      if(host && (host.revoked || host.ownerHash!==ownerHash || host.agentHash!==agentHash ||
+          (host.player && host.player!==input.player)))return json({},403);
+      await this.ctx.storage.put('host',{...(host||{id:input.id,name:input.name,ownerHash,agentHash,lastSeen:0,revoked:false}),player:input.player});
+      return json({ok:true});
+    }
+    if(path.startsWith('/_')&&!path.startsWith('/_account/'))return sessionAction(this.ctx.storage,path,await body(request));
+    const delegated=path.match(/^\/_account\/([a-f0-9]{64})(\/api\/hosts\/[a-f0-9]{32}(?:\/commands)?)$/);
+    if(delegated)path=delegated[2];
     let host=await this.ctx.storage.get('host');
     if(path==='/init'&&request.method==='POST') {
       const input=await body(request),ownerHash=await digest(input.ownerToken),agentHash=await digest(input.agentToken);
@@ -425,7 +547,7 @@ export class ManagedHost {
       await this.ctx.storage.put('host',host);return json({id:host.id},201);
     }
     if(!host)return json({error:'Host not found'},404);
-    const hash=await digest(bearer(request)),owner=hash===host.ownerHash,agent=hash===host.agentHash;
+    const hash=await digest(bearer(request)),owner=delegated?delegated[1]===host.player:hash===host.ownerHash,agent=!delegated&&hash===host.agentHash;
     if(!owner&&!agent)return json({error:'Unauthorized'},401);
     if(host.revoked)return json({error:'Host access revoked'},410);
     const suffix=path.slice(path.lastIndexOf('/'));
@@ -463,7 +585,7 @@ export class ManagedHost {
       if(commands.filter(c=>['queued','dispatched'].includes(c.status)).length>=20)return json({error:'Command queue is full'},429);
       const retained=commands.filter(c=>['queued','dispatched'].includes(c.status)||c.createdAt>Date.now()-7*86400000);
       if(retained.length>=500)return json({error:'Command history limit reached'},429);
-      const command={id:input.id,action:input.action,instanceId:input.payload.id??null,payload:input.payload,fingerprint,status:'queued',createdAt:Date.now()};
+      const command={id:input.id,action:input.action,...(input.mobile===true?{mobile:true,mobileOp:input.action==='hosting-control'?input.payload.op:input.action}:{}),instanceId:input.payload.id??null,payload:input.payload,fingerprint,status:'queued',createdAt:Date.now()};
       retained.push(command);await this.ctx.storage.put('commands',retained);return json(command,202);
     }
     if(suffix==='/'+host.id&&request.method==='GET'){
@@ -473,4 +595,202 @@ export class ManagedHost {
     }
     return json({error:'Method or route not allowed'},405);
   }
+}
+
+
+// Account sessions and per-player directories have disjoint DO names from
+// provisioned hosts. Only this worker can call their internal methods.
+const accountObject = (env, key) => env.HOSTS.get(env.HOSTS.idFromName(key));
+const internal = (stub, method, data = {}) => stub.fetch(new Request('https://internal/_'+method, {
+  method: 'POST', body: JSON.stringify(data)
+}));
+const mobileCookie = '__Host-blocklink';
+const clientId = 'a8080fd5-fcd6-4dbf-811f-91d0f10759c9';
+const oauth = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
+const minecraft = 'https://api.minecraftservices.com/';
+async function provider(url, data, token) {
+  const response = await fetch(url, {
+    redirect:'manual', signal: AbortSignal.timeout(9000),
+    ...(token ? {headers:{Authorization:'Bearer '+token}} : {
+      method:'POST', ...(data instanceof URLSearchParams ? {body:data} :
+        {headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+    })
+  });
+  const value = await response.json();
+  if (!response.ok && !(url===oauth+'token' && response.status===400 && value.error))
+    throw Error('Identity provider unavailable');
+  return value;
+}
+function credential(value) {
+  if (typeof value!=='string'|| !value || value==='0') throw Error('Invalid provider response');
+  return value;
+}
+async function accountProfile(ms) {
+  const xbox = await provider('https://user.auth.xboxlive.com/user/authenticate',{
+    Properties:{AuthMethod:'RPS',SiteName:'user.auth.xboxlive.com',RpsTicket:'d='+credential(ms.access_token)},
+    RelyingParty:'http://auth.xboxlive.com',TokenType:'JWT'
+  });
+  const xsts = await provider('https://xsts.auth.xboxlive.com/xsts/authorize',{
+    Properties:{SandboxId:'RETAIL',UserTokens:[credential(xbox.Token)]},
+    RelyingParty:'rp://api.minecraftservices.com/',TokenType:'JWT'
+  });
+  const mc = await provider(minecraft+'authentication/login_with_xbox',{
+    identityToken:'XBL3.0 x='+credential(xsts.DisplayClaims.xui[0].uhs)+';'+credential(xsts.Token)
+  });
+  const token = credential(mc.access_token);
+  const licenses = await provider(minecraft+'entitlements/mcstore',null,token);
+  if(!licenses.items.some(i=>['product_minecraft','game_minecraft'].includes(i.name))) return null;
+  const player = await provider(minecraft+'minecraft/profile',null,token);
+  if(!/^[0-9a-f]{32}$/.test(credential(player.id))) throw Error('Invalid player identity');
+  return digest(player.id);
+}
+function accountPage(content,headers={}) {
+  return new Response(`<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blocklink</title><style>body{background:#10141c;color:#f5f8fc;font:16px/1.6 system-ui;margin:auto;padding:20px;max-width:460px}
+  h1{font-size:24px}p{color:#bdc8d8}code,button,a{box-sizing:border-box;display:block;font:inherit;text-align:center;width:100%;border:none;border-radius:7px;margin:16px 0;padding:12px;color:#112310;background:#a3ed71;font-weight:700}
+  code,a{background:#1b222e;color:#a3ed71}code{font-size:24px;letter-spacing:2px}</style><h1>Blocklink</h1>${content}</html>`,{headers:{
+    'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'same-origin',
+    'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...headers
+  }});
+}
+const restartLogin = message => accountPage('<p>'+message+'</p><a href="/login">重新登录</a>');
+const accountRedirect = (path, cookie) => new Response(null,{status:path?303:204,headers:{
+  'Cache-Control':'no-store',...(path?{Location:path}:{}),
+  ...(cookie!==undefined?{'Set-Cookie':mobileCookie+'='+cookie+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+(cookie?3600:0)}:{})
+}});
+const devicePrompt = code => accountPage('<p>复制下方代码，在微软官网确认登录，然后返回这里。请勿分享此代码。</p><code>'+code+'</code><a href="https://www.microsoft.com/link">打开微软官网</a><form method="post" action="/login/check"><button>已授权，继续</button></form><a href="/login">重新开始</a>');
+
+// Atomically lease a single poll, but never hold a DO lock across provider I/O.
+async function sessionAction(storage, path, input) {
+  const now=Date.now();
+  if(path==='/_create'){
+    await storage.setAlarm(input.until);
+    await storage.put('session',input);
+    return json({ok:true});
+  }
+  const s=await storage.get('session');
+  if(path==='/_end'){await storage.delete('session');return json({ok:true});}
+  if(!s||s.until<=now)return json({},401);
+  if(path==='/_read')return s.player?json({player:s.player,host:s.host}):json({},401);
+  if(path==='/_select' && s.player && s.player===input.player && (!s.host || s.host===input.host)){
+    await storage.put('session',{...s,host:input.host});return json({ok:true});
+  }
+  if(s.player)return json({},409);
+  if(path==='/_lease'){
+    if(s.next>now)return json({code:s.code},429);
+    s.lease=secret();s.next=now+s.interval;
+    await storage.put('session',s);
+    return json(s);
+  }
+  if(!input.lease||s.lease!==input.lease)return json({},409);
+  if(path==='/_pending'){
+    if(input.slow){s.interval+=5000;s.next=now+s.interval;}
+    delete s.lease;
+    await storage.put('session',s);return json({ok:true});
+  }
+  if(path==='/_consume'){await storage.delete('session');return json({ok:true});}
+  return json({},400);
+}
+async function accountRoute(request,env,url) {
+  if(!env.HOSTS)return json({error:'Missing host storage'},503);
+  const path=url.pathname, post=request.method==='POST';
+  const bucket=await digest(request.headers.get('CF-Connecting-IP')||'local');
+  const challenges=env.ROOMS.get(env.ROOMS.idFromName('account-registration'));
+  const challenge=(action,params)=>challenges.fetch(new Request('https://room/'+action,{method:'POST',body:JSON.stringify(params)}));
+  if(path==='/api/account/challenge'&&post)return challenge('challenge',{bucket});
+  if(path==='/api/account/register'&&post){
+    const {proof,id,name,ownerToken,agentToken}=await body(request);
+    const hex=(v,n)=>typeof v==='string' && v.length===n && /^[a-f0-9]+$/.test(v);
+    if(!hex(id,32)||!hex(ownerToken,64)||!hex(agentToken,64)||ownerToken===agentToken||
+       !hex(proof?.challenge,20)||!hex(proof.nonce,16)||!hex(proof.id,32)||
+       typeof proof.name!=='string'||!/^[a-zA-Z0-9_]{1,16}$/.test(proof.name))return json({},400);
+    if(!(await challenge('consume',{challenge:proof.challenge})).ok)return json({},401);
+    const verify=new URL('https://sessionserver.mojang.com/session/minecraft/hasJoined');
+    verify.searchParams.set('username',proof.name);
+    verify.searchParams.set('serverId','b10d'+proof.challenge+proof.nonce);
+    const result=await fetch(verify,{redirect:'manual',signal:AbortSignal.timeout(8000)});
+    const profile=result.status===200?await result.json():null;
+    if(profile?.id!==proof.id||profile.name!==proof.name)return json({},401);
+    const player=await digest(profile.id);
+    return internal(accountObject(env,'player:'+player),'register',{player,id,name:label(name,40)||'Blocklink Desktop',ownerToken,agentToken});
+  }
+  if(post && request.headers.get('Origin')!==url.origin)return json({},403);
+  const sid=request.headers.get('Cookie')?.match(/(?:^|; *)__Host-blocklink=([a-f0-9]{64})(?:;|$)/)?.[1];
+  const session=sid?accountObject(env,'session:'+await digest(sid)):null;
+  if(path==='/logout'&&post){
+    if(session)await internal(session,'end');
+    return accountRedirect(null,'');
+  }
+  if(path==='/login'&&request.method==='GET')return accountPage('<p>使用与电脑端相同的微软账号，自动查找你绑定的主机。需要 Minecraft Java 版授权。</p><form method="post" action="/login/start"><button>微软正版登录</button></form>');
+  if(path==='/login/start'&&post){
+    const limiter=env.ROOMS.get(env.ROOMS.idFromName('account-login'));
+    const permit=await limiter.fetch(new Request('https://room/challenge',{method:'POST',body:JSON.stringify({bucket})}));
+    if(!permit.ok)return restartLogin('登录请求过多，请稍后再试。');
+    try {
+      const d=await provider(oauth+'devicecode',new URLSearchParams({client_id:clientId,scope:'XboxLive.signin'}));
+      if(!/^[A-Z0-9-]{4,20}$/.test(credential(d.user_code)))throw Error();
+      const key=secret(),until=Date.now()+1000*limit(d.expires_in,900,900);
+      const result=await internal(accountObject(env,'session:'+await digest(key)),'create',{
+        device:credential(d.device_code),code:d.user_code,until,interval:1000*limit(d.interval,5,60),next:0
+      });
+      if(!result.ok)throw Error();
+      if(session)await internal(session,'end');
+      const response=devicePrompt(d.user_code);
+      response.headers.set('Set-Cookie',accountRedirect(null,key).headers.get('Set-Cookie'));
+      return response;
+    }catch{return restartLogin('暂时无法连接微软登录服务。');}
+  }
+  if(path==='/login/check'&&post&&session){
+    const lease=await internal(session,'lease'),s=await lease.json();
+    if(lease.status===429)return devicePrompt(s.code);
+    if(!lease.ok)return restartLogin('授权已过期。');
+    try{
+      const token=await provider(oauth+'token',new URLSearchParams({client_id:clientId,
+        grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:s.device}));
+      if(['authorization_pending','slow_down'].includes(token.error)){
+        await internal(session,'pending',{lease:s.lease,slow:token.error==='slow_down'});
+        return devicePrompt(s.code);
+      }
+      if(!(await internal(session,'consume',{lease:s.lease})).ok||token.error)return restartLogin('授权已过期或已取消。');
+      const player=await accountProfile(token);
+      if(!player)return restartLogin('此账号没有 Minecraft Java 版授权。');
+      const key=secret();
+      if(!(await internal(accountObject(env,'session:'+await digest(key)),'create',{player,until:Date.now()+3600000})).ok)throw Error();
+      return accountRedirect('/host/native',key);
+    }catch{return restartLogin('无法验证 Xbox 或 Minecraft 档案，请检查账号并重试。');}
+  }
+  if(path.startsWith('/api/account/')||path==='/logout'||path==='/login/start')return json({},405);
+  const read=session&&await internal(session,'read');
+  if(!read?.ok)return path.startsWith('/api/')?json({},401):accountRedirect('/login','');
+  const {player,host}=await read.json();
+  const directory=accountObject(env,'player:'+player);
+  const hosts=await (await internal(directory,'list')).json();
+  let selected=hosts.find(h=>h.id===host);
+  if(!selected && path==='/host/native' && hosts.length>1)return accountRedirect('/login/select');
+  if(!selected && (path==='/host/native'||(path==='/login/select'&&!post))){
+    if(hosts.length>1)return accountPage('<p>选择要管理的主机</p>'+hosts.map(h=>'<form method="post" action="/login/select"><button name="id" value="'+h.id+'">'+h.name.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+' · '+h.id.slice(-6)+'</button></form>').join(''));
+    selected=hosts[0];
+  }
+  if(path==='/login/select'&&post){
+    if(host || !request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded'))return json({},403);
+    const id=new URLSearchParams(await request.text()).get('id');
+    selected=hosts.find(h=>h.id===id);
+    if(!selected)return json({},403);
+  }
+  if(selected && !host){
+    if(!(await internal(session,'select',{player,host:selected.id})).ok)return json({},401);
+  }
+  if(path==='/login/select')return accountRedirect('/host/native');
+  if(path==='/host/native')return null;
+  if(!selected){
+    if(!host&&hosts.length===1&&request.method==='GET'&&path==='/api/mobile-host/status'){
+      if(!(await internal(session,'select',{player,host:hosts[0].id})).ok)return json({},401);
+      selected=hosts[0];
+    }else return path==='/api/mobile-host/status'?json({online:false,hostName:'尚未绑定主机',hosting:null,commands:[],unbound:true}):json({},403);
+  }
+  const target=accountObject(env,selected.id);
+  return serveOwnerHosting(request,{fetch:r=>{
+    const u=new URL(r.url);u.pathname='/_account/'+player+u.pathname;
+    return target.fetch(new Request(u,r));
+  }},{hostId:selected.id,token:'',scope:await digest(player+':'+selected.id)});
 }
